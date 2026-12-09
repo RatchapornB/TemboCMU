@@ -1,0 +1,837 @@
+// TEMBO — ขั้นที่ 1: ผู้ใช้, การยืนยันตัวตน, กระเป๋า Coin และบัญชีแยกประเภท (ledger)
+// ขั้นที่ 2–3: แบบสอบถาม + Escrow, ขั้นที่ 4: Event
+
+generator client {
+  provider   = "prisma-client-js"
+  // ใช้ query compiler (ไม่มี Rust engine) + driver adapter ของ node-postgres
+  engineType = "client"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum SystemRole {
+  MEMBER
+  ADMIN
+}
+
+enum OtpPurpose {
+  LOGIN
+  VERIFY_CMU
+}
+
+enum WalletKind {
+  USER
+  SYSTEM_MINT
+  SYSTEM_BURN
+  ESCROW
+}
+
+enum TxType {
+  SIGNUP_BONUS
+  ADMIN_ADJUST
+  POST_FEE
+  ESCROW_FUND
+  SUBSIDY
+  SURVEY_REWARD
+  ESCROW_REFUND
+  EVENT_REWARD
+  /// แลกของรางวัล (Coin ออกจากระบบ)
+  REWARD_REDEEM
+  /// คืน Coin เมื่อยกเลิกการแลก
+  REWARD_REFUND
+  /// รางวัลภารกิจ (Quest)
+  QUEST_REWARD
+  /// มัดจำจองติวเตอร์ (ผู้เรียน → Escrow ของการจอง)
+  TUTOR_DEPOSIT
+  /// คืนมัดจำติวเตอร์ (Escrow → ผู้เรียน)
+  TUTOR_REFUND
+  /// มัดจำถูกริบ (ผู้เรียนไม่มา / ยกเลิกกระชั้นชิด) Escrow → SYSTEM_BURN
+  TUTOR_FORFEIT
+  /// รางวัลเขียนรีวิว
+  REVIEW_REWARD
+}
+
+enum SurveyStatus {
+  /// รอแอดมินตรวจ (ขอระบบสมทบ) — ยังรับคำตอบไม่ได้ แต่รับ Coin สนับสนุนได้
+  PENDING_REVIEW
+  OPEN
+  CLOSED
+}
+
+enum SurveyMode {
+  /// สร้างคำถามใน TEMBO
+  IN_APP
+  /// ใช้ลิงก์แบบสอบถามภายนอก (เช่น Google Form) + รหัสยืนยันการตอบ
+  EXTERNAL
+}
+
+enum SurveyRewardMode {
+  /// ทุกคนที่ตอบได้ rewardPerResponse เท่ากัน ทันทีที่ส่ง
+  EQUAL
+  /// ผู้ตอบได้สิทธิ์ลุ้น ระบบสุ่มผู้ได้รางวัลตาม prizes ตอนปิดแบบสอบถาม
+  DRAW
+}
+
+enum SubsidyStatus {
+  NONE
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum EventStatus {
+  /// รอแอดมินตรวจ — ยังไม่ขึ้นฟีด ค่าโพสต์ยังพักอยู่ใน Escrow
+  PENDING_REVIEW
+  PUBLISHED
+  /// แอดมินไม่อนุมัติ — คืน Coin ทั้งหมด (รวมค่าโพสต์)
+  REJECTED
+  /// ผู้จัดยกเลิก
+  CANCELLED
+  /// จบงานและพ้นช่วงเช็กอินแล้ว — คืน Coin รางวัลที่เหลือ
+  ENDED
+}
+
+enum EventCategory {
+  UNIVERSITY
+  FACULTY
+  CLUB
+}
+
+enum RegistrationStatus {
+  REGISTERED
+  WAITLISTED
+  CANCELLED
+}
+
+enum NotificationType {
+  EVENT_APPROVED
+  EVENT_REJECTED
+  EVENT_CANCELLED
+  WAITLIST_PROMOTED
+  SUBSIDY_APPROVED
+  SUBSIDY_REJECTED
+  SURVEY_SPONSORED
+  SURVEY_CLOSED
+  REWARD_FULFILLED
+  REWARD_CANCELLED
+  SURVEY_REWARDED
+  SURVEY_PRIZE_WON
+  SURVEY_CONNECTED
+  EVENT_REGISTERED
+  EVENT_REMINDER
+  EVENT_UPDATED
+  QUEST_COMPLETED
+  CHAT_REQUEST
+  CHAT_ACCEPTED
+  CHAT_MESSAGE
+  TUTOR_BOOKED
+  TUTOR_CANCELLED
+  TUTOR_REMINDER
+  TUTOR_ENDED
+  TUTOR_SETTLED
+  TUTOR_REVIEWED
+  FRIEND_REQUEST
+  FRIEND_ACCEPTED
+}
+
+enum QuestionType {
+  SINGLE_CHOICE
+  MULTI_CHOICE
+  SHORT_TEXT
+  LONG_TEXT
+  SCALE
+}
+
+enum ContributionKind {
+  OWNER
+  SPONSOR
+  SUBSIDY
+}
+
+model User {
+  id            String     @id @default(cuid())
+  /// อีเมลที่ใช้ล็อกอิน (อีเมลอะไรก็ได้) — เก็บเป็นตัวพิมพ์เล็ก
+  email         String     @unique
+  /// อีเมล @cmu.ac.th ที่ยืนยันแล้ว — 1 อีเมลต่อ 1 บัญชี
+  cmuEmail      String?    @unique
+  cmuVerifiedAt DateTime?
+  displayName   String?
+  faculty       String?
+  studyYear     Int?
+  interests     String[]   @default([])
+  role          SystemRole @default(MEMBER)
+  /// โค้ดชวนเพื่อน 6 หลัก
+  referralCode  String     @unique
+  referredById  String?
+  referredBy    User?      @relation("Referral", fields: [referredById], references: [id])
+  referrals     User[]     @relation("Referral")
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  wallet        Wallet?
+  sessions      Session[]
+  surveys       Survey[]
+  contributions SurveyContribution[]
+  responses     SurveyResponse[]
+  events        Event[]
+  registrations EventRegistration[]
+  eventHides    EventHide[]
+  surveyStarts  SurveyStart[]
+  notifications Notification[]
+  redemptions   RewardRedemption[]
+  surveyDrafts  SurveyDraft[]
+  eventSaves    EventSave[]
+  savedSurveys  SurveySave[]
+  /// เวลาที่ใช้งานแอปล่าสุด (ใช้แสดง "ออนไลน์" ในแชท) — อัปเดตไม่เกินนาทีละครั้ง
+  lastSeenAt    DateTime?
+  activeDays    UserActiveDay[]
+  questClaims   QuestClaim[]
+  chatsA        Conversation[]       @relation("ChatA")
+  chatsB        Conversation[]       @relation("ChatB")
+  messages      ChatMessage[]
+  blocks        UserBlock[]          @relation("Blocker")
+  blockedBy     UserBlock[]          @relation("Blocked")
+  reportsMade   UserReport[]         @relation("Reporter")
+  reportsGot    UserReport[]         @relation("Reported")
+  tutorPosts    TutorPost[]
+  tutorBookings TutorBooking[]       @relation("TutorSide")
+  learnBookings TutorBooking[]       @relation("LearnerSide")
+  tutorReviews  TutorReview[]        @relation("ReviewAuthor")
+  /// โปรไฟล์ Society
+  bio           String?
+  major         String?
+  skills        String[]             @default([])
+  /// แสดงในหน้า "หาเพื่อน" ของ Society
+  discoverable  Boolean              @default(true)
+  friendsA      Friendship[]         @relation("FriendA")
+  friendsB      Friendship[]         @relation("FriendB")
+}
+
+model EmailOtp {
+  id         String     @id @default(cuid())
+  email      String
+  purpose    OtpPurpose
+  /// HMAC-SHA256 ของรหัส (ไม่เก็บรหัสจริง)
+  codeHash   String
+  /// ผูกกับผู้ใช้เมื่อเป็นการยืนยันอีเมล CMU
+  userId     String?
+  attempts   Int        @default(0)
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime   @default(now())
+
+  @@index([email, purpose, createdAt])
+}
+
+model Session {
+  id               String    @id @default(cuid())
+  userId           String
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// SHA-256 ของ refresh token (ไม่เก็บ token จริง)
+  refreshTokenHash String    @unique
+  userAgent        String?
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  createdAt        DateTime  @default(now())
+
+  @@index([userId])
+}
+
+model Wallet {
+  id           String        @id @default(cuid())
+  kind         WalletKind
+  userId       String?       @unique
+  user         User?         @relation(fields: [userId], references: [id], onDelete: Restrict)
+  /// ยอดคงเหลือ (cache ของผลรวม LedgerEntry.delta) — อัปเดตในธุรกรรมเดียวกับ entry เสมอ
+  balance      Int           @default(0)
+  createdAt    DateTime      @default(now())
+  entries      LedgerEntry[]
+  survey       Survey?
+  event        Event?
+  tutorBooking TutorBooking?
+}
+
+/// ธุรกรรม 1 รายการ = ชุดของ entry ที่ผลรวม delta เป็น 0 (double-entry)
+model LedgerTx {
+  id             String        @id @default(cuid())
+  type           TxType
+  /// กันการประมวลผลซ้ำ (กดซ้ำ / เน็ตส่งซ้ำ)
+  idempotencyKey String        @unique
+  memo           String?
+  createdAt      DateTime      @default(now())
+  entries        LedgerEntry[]
+}
+
+model LedgerEntry {
+  id        String   @id @default(cuid())
+  txId      String
+  tx        LedgerTx @relation(fields: [txId], references: [id], onDelete: Restrict)
+  walletId  String
+  wallet    Wallet   @relation(fields: [walletId], references: [id], onDelete: Restrict)
+  delta     Int
+  createdAt DateTime @default(now())
+
+  @@index([walletId, createdAt])
+}
+
+/// แบบสอบถามงานวิจัย (ขั้นที่ 2: ส่วนเศรษฐกิจ Coin — คำถาม/คำตอบจริงเพิ่มในขั้นที่ 3)
+model Survey {
+  id                 String           @id @default(cuid())
+  ownerId            String
+  owner              User             @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  title              String
+  description        String?
+  /// หัวข้อจากรายการความสนใจ (INTERESTS) — ใช้จับคู่ฟีด
+  tags               String[]         @default([])
+  mode               SurveyMode       @default(IN_APP)
+  /// ลิงก์แบบสอบถามภายนอก (mode = EXTERNAL)
+  externalUrl        String?
+  /// รหัสที่ผู้โพสต์ใส่ไว้ในหน้ายืนยันของฟอร์มภายนอก — ผู้ตอบกรอกรหัสนี้ใน TEMBO เพื่อรับ Coin
+  completionCode     String?
+  /// EXTERNAL แบบใหม่: Apps Script ใน Google Form ส่งผลมาพร้อม secret นี้ (null = แบบเก่าใช้ completionCode)
+  webhookSecret      String?
+  /// สคริปต์ส่ง ping มาครั้งแรกแล้ว — ก่อนหน้านี้ยังเปิดให้ตอบไม่ได้
+  webhookConnectedAt DateTime?
+  /// ชื่อช่อง entry.xxx ของคำถาม "รหัส TEMBO" ในลิงก์กรอกล่วงหน้า
+  codeEntryId        String?
+  category           String?
+  /// เวลาทำโดยประมาณ (นาที, ค่าสูงสุดของช่วง)
+  estMinutes         Int?
+  /// ว่าง = ทุกคณะ / ทุกชั้นปี
+  eligibleFaculties  String[]         @default([])
+  eligibleYears      Int[]            @default([])
+  rewardMode         SurveyRewardMode @default(EQUAL)
+  /// DRAW: รางวัลอันดับ 1, 2, 3, … (Coin)
+  prizes             Int[]            @default([])
+  drawnAt            DateTime?
+  /// รูปปก (ลิงก์ https)
+  coverUrl           String?
+  questionCount      Int
+  rewardPerResponse  Int
+  quota              Int
+  /// ยอดรางวัลรวมที่ต้องหาให้ครบ = rewardPerResponse × quota
+  targetPool         Int
+  /// ค่าโพสต์ที่จ่ายไปแล้ว (0 = โพสต์แรกฟรี) — ไม่คืน
+  postFee            Int
+  status             SurveyStatus
+  subsidyStatus      SubsidyStatus    @default(NONE)
+  /// ยอดที่ระบบจะสมทบ/สมทบแล้ว
+  subsidyAmount      Int              @default(0)
+  subsidyNote        String?
+  /// กระเป๋า Escrow ของแบบสอบถามนี้ (ถือ Coin รางวัลที่ยังไม่จ่าย)
+  escrowWalletId     String           @unique
+  escrowWallet       Wallet           @relation(fields: [escrowWalletId], references: [id], onDelete: Restrict)
+  responsesCount     Int              @default(0)
+  closesAt           DateTime
+  closedAt           DateTime?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  contributions SurveyContribution[]
+  responses     SurveyResponse[]
+  questions     SurveyQuestion[]
+  starts        SurveyStart[]
+  saves         SurveySave[]
+
+  @@index([status, createdAt])
+  @@index([ownerId])
+  @@index([subsidyStatus])
+}
+
+/// ใครลง Coin ใน Escrow เท่าไร — ใช้คืน Coin ที่เหลือตามสัดส่วน
+model SurveyContribution {
+  id        String           @id @default(cuid())
+  surveyId  String
+  survey    Survey           @relation(fields: [surveyId], references: [id], onDelete: Restrict)
+  kind      ContributionKind
+  /// null = ระบบ (SUBSIDY)
+  userId    String?
+  user      User?            @relation(fields: [userId], references: [id], onDelete: Restrict)
+  /// userId หรือ "SYSTEM" — 1 แถวต่อผู้ลง 1 ราย
+  key       String
+  amount    Int
+  refunded  Int              @default(0)
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  @@unique([surveyId, key])
+}
+
+model SurveyResponse {
+  id        String   @id @default(cuid())
+  surveyId  String
+  survey    Survey   @relation(fields: [surveyId], references: [id], onDelete: Restrict)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  reward    Int
+  /// DRAW: อันดับรางวัลที่สุ่มได้ (null = ไม่ได้รางวัล / ยังไม่สุ่ม)
+  prizeRank Int?
+  /// คำตอบ { [questionId]: number | number[] | string } — ตรวจรูปแบบด้วย validateAnswers (@tembo/shared)
+  answers   Json     @default("{}")
+  createdAt DateTime @default(now())
+
+  @@unique([surveyId, userId])
+  @@index([userId])
+}
+
+/// ผู้ใช้กดเปิดแบบสอบถามภายนอกเมื่อไร (กันกรอกรหัสทันทีโดยไม่ได้ทำ) และนับครั้งที่กรอกรหัสผิด
+model SurveyStart {
+  surveyId       String
+  survey         Survey    @relation(fields: [surveyId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  startedAt      DateTime  @default(now())
+  failedAttempts Int       @default(0)
+  /// รหัส TEMBO เฉพาะผู้ตอบ (แบบสอบถามแบบสคริปต์) — กรอกล่วงหน้าในฟอร์ม แล้วสคริปต์ส่งกลับมา
+  token          String?   @unique
+  /// Google Form แจ้งว่าส่งแล้ว
+  submittedAt    DateTime?
+
+  @@id([surveyId, userId])
+  @@index([userId])
+}
+
+model SurveyQuestion {
+  id       String       @id @default(cuid())
+  surveyId String
+  survey   Survey       @relation(fields: [surveyId], references: [id], onDelete: Cascade)
+  order    Int
+  type     QuestionType
+  title    String
+  required Boolean      @default(true)
+  /// ตัวเลือกของคำถามแบบเลือกตอบ
+  options  String[]     @default([])
+  /// คะแนนสูงสุดของคำถามแบบมาตรวัด (1..scaleMax)
+  scaleMax Int?
+  minLabel String?
+  maxLabel String?
+
+  @@unique([surveyId, order])
+}
+
+/// Event ในมหาวิทยาลัย (ขั้นที่ 4) — ต้องให้แอดมินอนุมัติก่อนขึ้นฟีด
+model Event {
+  id                   String        @id @default(cuid())
+  organizerId          String
+  organizer            User          @relation(fields: [organizerId], references: [id], onDelete: Restrict)
+  title                String
+  description          String
+  /// ชื่อผู้จัดที่แสดง (ชมรม/คณะ/หน่วยงาน)
+  hostName             String
+  category             EventCategory
+  /// แท็กจากรายการความสนใจ (INTERESTS) — ใช้จับคู่ฟีด
+  tags                 String[]      @default([])
+  coverUrl             String?
+  location             String
+  startsAt             DateTime
+  endsAt               DateTime
+  /// null = ไม่จำกัดจำนวน
+  capacity             Int?
+  /// ลิงก์ฟอร์มของผู้จัด (เช่น Google Form) — ถ้ามี ผู้ใช้ต้องกรอกฟอร์มนี้ต่อหลังลงทะเบียนใน TEMBO
+  registrationUrl      String?
+  /// ปิดรับสมัครเมื่อ (null = รับจนกิจกรรมเริ่ม)
+  registrationClosesAt DateTime?
+  /// ว่าง = ทุกคณะ / ทุกชั้นปี
+  eligibleFaculties    String[]      @default([])
+  eligibleYears        Int[]         @default([])
+  /// ส่งแจ้งเตือน "กิจกรรมใกล้เริ่ม" แล้วเมื่อ
+  remindedAt           DateTime?
+  /// Coin ต่อคนที่เช็กอิน (0 = ไม่มีรางวัล) — จ่ายจาก Escrow ที่ผู้จัดลงไว้
+  rewardPerCheckIn     Int           @default(0)
+  /// จำนวนคนที่ได้รางวัลสูงสุด
+  rewardSlots          Int           @default(0)
+  postFee              Int
+  status               EventStatus
+  reviewNote           String?
+  reviewedAt           DateTime?
+  escrowWalletId       String        @unique
+  escrowWallet         Wallet        @relation(fields: [escrowWalletId], references: [id], onDelete: Restrict)
+  /// ใช้สร้างรหัสเช็กอินที่เปลี่ยนทุกนาที (HMAC) — ไม่ส่งออกนอกเซิร์ฟเวอร์
+  checkInSecret        String
+  registeredCount      Int           @default(0)
+  checkedInCount       Int           @default(0)
+  rewardedCount        Int           @default(0)
+  cancelledAt          DateTime?
+  endedAt              DateTime?
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
+
+  registrations EventRegistration[]
+  hides         EventHide[]
+  saves         EventSave[]
+
+  @@index([status, startsAt])
+  @@index([organizerId])
+}
+
+model EventRegistration {
+  id          String             @id @default(cuid())
+  eventId     String
+  event       Event              @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  userId      String
+  user        User               @relation(fields: [userId], references: [id], onDelete: Restrict)
+  status      RegistrationStatus
+  checkedInAt DateTime?
+  reward      Int                @default(0)
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  @@unique([eventId, userId])
+  @@index([eventId, status, createdAt])
+  @@index([userId])
+}
+
+/// "ไม่สนใจ" — ซ่อน Event นี้จากฟีดของผู้ใช้
+model EventHide {
+  eventId   String
+  event     Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([eventId, userId])
+  @@index([userId])
+}
+
+/// "สนใจ" กิจกรรม — บันทึกไว้ดูทีหลัง และใช้ช่วยแนะนำในฟีด
+model EventSave {
+  eventId   String
+  event     Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([eventId, userId])
+  @@index([userId, createdAt])
+}
+
+/// แจ้งเตือนในแอป (ขั้นที่ 5.2)
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      NotificationType
+  title     String
+  body      String
+  /// ลิงก์ในแอป เช่น /events/xxx
+  link      String?
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+
+  @@index([userId, createdAt])
+  @@index([userId, readAt])
+}
+
+/// แบบสอบถามที่ผู้ใช้กดบันทึกไว้
+model SurveySave {
+  surveyId  String
+  survey    Survey   @relation(fields: [surveyId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([surveyId, userId])
+  @@index([userId, createdAt])
+}
+
+enum RedemptionStatus {
+  /// รอแอดมินส่งมอบ
+  PENDING
+  FULFILLED
+  /// ยกเลิกแล้ว (ผู้ใช้หรือแอดมิน) — คืน Coin และคืนสต็อก
+  CANCELLED
+}
+
+/// ของรางวัลในร้านรางวัล — แลกด้วย Coin เท่านั้น ไม่มีเงินจริงเข้าระบบ
+model Reward {
+  id           String             @id @default(cuid())
+  title        String
+  description  String
+  imageUrl     String?
+  /// ราคาเป็น Coin
+  cost         Int
+  /// จำนวนคงเหลือ
+  stock        Int
+  /// แลกได้สูงสุดกี่ครั้งต่อคน (ไม่นับที่ยกเลิก)
+  perUserLimit Int                @default(1)
+  active       Boolean            @default(true)
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+  redemptions  RewardRedemption[]
+
+  @@index([active, cost])
+}
+
+model RewardRedemption {
+  id        String           @id @default(cuid())
+  rewardId  String
+  reward    Reward           @relation(fields: [rewardId], references: [id], onDelete: Restrict)
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Restrict)
+  /// ราคาตอนแลก (แอดมินเปลี่ยนราคาภายหลังก็ไม่กระทบ)
+  cost      Int
+  status    RedemptionStatus @default(PENDING)
+  /// ข้อความถึงผู้ใช้ เช่น จุดรับของ หรือเหตุผลที่ยกเลิก
+  note      String?
+  decidedAt DateTime?
+  createdAt DateTime         @default(now())
+
+  @@index([status, createdAt])
+  @@index([userId, createdAt])
+  @@index([rewardId, userId])
+}
+
+/// ฉบับร่างแบบสอบถาม (หน้าสร้าง 4 ขั้น) — ยังไม่หัก Coin, แสดงใน "แบบสอบถามของฉัน"
+model SurveyDraft {
+  id        String   @id @default(cuid())
+  ownerId   String
+  owner     User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  /// ชื่อที่กรอกไว้ (ว่างได้) — ใช้แสดงในรายการ
+  title     String   @default("")
+  /// ขั้นที่ทำเสร็จแล้ว 0–4
+  stepsDone Int      @default(0)
+  /// SURVEY | EVENT — ใช้ตารางเดียวกันเก็บร่างทั้งสองแบบ
+  kind      String   @default("SURVEY")
+  /// ข้อมูลในฟอร์มทั้งหมด (โครงตามหน้าเว็บ)
+  data      Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([ownerId, kind, updatedAt])
+}
+
+/// วันที่ผู้ใช้เปิดแอป (วันตามเวลาไทย YYYY-MM-DD) — ใช้นับ streak และภารกิจรายวัน
+model UserActiveDay {
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  day    String
+
+  @@id([userId, day])
+}
+
+/// รับรางวัลภารกิจแล้ว — 1 ครั้งต่อภารกิจต่อรอบ (periodKey เช่น 2026-12-01, 2026-W49, 2569-2)
+model QuestClaim {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  questId   String
+  periodKey String
+  reward    Int
+  createdAt DateTime @default(now())
+
+  @@unique([userId, questId, periodKey])
+  @@index([userId, createdAt])
+}
+
+enum ChatStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+}
+
+/// ห้องแชท 1:1 — aId < bId เสมอ (คู่ละห้องเดียว) ต้องให้อีกฝ่ายรับคำขอก่อนจึงคุยได้
+model Conversation {
+  id            String        @id @default(cuid())
+  aId           String
+  a             User          @relation("ChatA", fields: [aId], references: [id], onDelete: Cascade)
+  bId           String
+  b             User          @relation("ChatB", fields: [bId], references: [id], onDelete: Cascade)
+  requestedById String
+  status        ChatStatus    @default(PENDING)
+  /// ข้อความแนะนำตัวตอนส่งคำขอ
+  intro         String?
+  aReadAt       DateTime?
+  bReadAt       DateTime?
+  lastMessageAt DateTime      @default(now())
+  createdAt     DateTime      @default(now())
+  messages      ChatMessage[]
+
+  @@unique([aId, bId])
+  @@index([aId, lastMessageAt])
+  @@index([bId, lastMessageAt])
+}
+
+model ChatMessage {
+  id             String       @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderId       String
+  sender         User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  body           String
+  /// แชร์กิจกรรม: SURVEY | EVENT + id
+  shareType      String?
+  shareId        String?
+  /// รหัสจากฝั่งผู้ส่ง กันส่งซ้ำตอนกดส่งใหม่หลังเน็ตหลุด
+  clientId       String?
+  createdAt      DateTime     @default(now())
+
+  @@unique([senderId, clientId])
+  @@index([conversationId, createdAt])
+}
+
+model UserBlock {
+  blockerId String
+  blocker   User     @relation("Blocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blockedId String
+  blocked   User     @relation("Blocked", fields: [blockedId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([blockerId, blockedId])
+}
+
+model UserReport {
+  id             String    @id @default(cuid())
+  reporterId     String
+  reporter       User      @relation("Reporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  reportedId     String
+  reported       User      @relation("Reported", fields: [reportedId], references: [id], onDelete: Cascade)
+  conversationId String?
+  /// รายงานรีวิวติวเตอร์ (ถ้ามี)
+  reviewId       String?
+  reason         String
+  detail         String?
+  resolvedAt     DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([resolvedAt, createdAt])
+}
+
+enum TutorMode {
+  ONLINE
+  ONSITE
+  BOTH
+}
+
+/// โพสต์รับสอน — 1 คนมีได้หลายโพสต์ (หลายวิชา)
+model TutorPost {
+  id           String         @id @default(cuid())
+  tutorId      String
+  tutor        User           @relation(fields: [tutorId], references: [id], onDelete: Cascade)
+  subject      String
+  topic        String
+  description  String
+  experience   String
+  /// ค่าเรียนต่อชั่วโมง (บาท) — จ่ายกันเองนอกแอป TEMBO เก็บแค่มัดจำเป็นเหรียญ
+  pricePerHour Int
+  mode         TutorMode
+  /// สถานที่สอน (กรณี On-site)
+  place        String?
+  tags         String[]       @default([])
+  coverUrl     String?
+  /// ความยาวคาบที่รับ (นาที)
+  durations    Int[]          @default([60])
+  /// เวลาว่างประจำสัปดาห์ [{ day: 0-6 (อา.=0), start: "16:00", end: "20:00" }] ตามเวลาไทย
+  availability Json           @default("[]")
+  /// เปิดรับจองอยู่หรือไม่
+  open         Boolean        @default(true)
+  /// ลบแล้ว (ซ่อน แต่เก็บประวัติการจอง)
+  archivedAt   DateTime?
+  ratingSum    Int            @default(0)
+  ratingCount  Int            @default(0)
+  bookingCount Int            @default(0)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  bookings     TutorBooking[]
+  reviews      TutorReview[]
+
+  @@index([archivedAt, open, createdAt])
+  @@index([tutorId])
+}
+
+enum TutorBookingStatus {
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+  REFUNDED
+  DISPUTED
+}
+
+/// การจองคาบเรียน — มัดจำเหรียญพักใน Escrow ของการจอง จนกว่าจะเรียนเสร็จ/ยกเลิก/ตัดสิน
+model TutorBooking {
+  id             String             @id @default(cuid())
+  /// รหัสที่แสดงให้ผู้ใช้ เช่น TB-1026-1842
+  code           String             @unique
+  postId         String
+  post           TutorPost          @relation(fields: [postId], references: [id], onDelete: Restrict)
+  tutorId        String
+  tutor          User               @relation("TutorSide", fields: [tutorId], references: [id], onDelete: Restrict)
+  learnerId      String
+  learner        User               @relation("LearnerSide", fields: [learnerId], references: [id], onDelete: Restrict)
+  startsAt       DateTime
+  endsAt         DateTime
+  minutes        Int
+  /// ค่าเรียนรวม (บาท) ณ ตอนจอง
+  price          Int
+  mode           TutorMode
+  deposit        Int
+  escrowWalletId String             @unique
+  escrowWallet   Wallet             @relation(fields: [escrowWalletId], references: [id])
+  status         TutorBookingStatus @default(CONFIRMED)
+  note           String?
+  /// HAPPENED | TUTOR_NO_SHOW
+  learnerReport  String?
+  learnerAt      DateTime?
+  /// HAPPENED | LEARNER_NO_SHOW | TUTOR_NO_SHOW (ติวเตอร์ยอมรับว่าไม่ได้มา)
+  tutorReport    String?
+  tutorAt        DateTime?
+  cancelledById  String?
+  cancelReason   String?
+  /// เหรียญที่คืนผู้เรียน / ที่ถูกริบ
+  refunded       Int                @default(0)
+  forfeited      Int                @default(0)
+  remindedAt     DateTime?
+  endedNoticeAt  DateTime?
+  settledAt      DateTime?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  review         TutorReview?
+
+  @@index([tutorId, startsAt])
+  @@index([learnerId, startsAt])
+  @@index([status, endsAt])
+}
+
+model TutorReview {
+  id        String       @id @default(cuid())
+  bookingId String       @unique
+  booking   TutorBooking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  postId    String
+  post      TutorPost    @relation(fields: [postId], references: [id], onDelete: Cascade)
+  authorId  String
+  author    User         @relation("ReviewAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  rating    Int
+  tags      String[]     @default([])
+  comment   String
+  hiddenAt  DateTime?
+  createdAt DateTime     @default(now())
+
+  @@index([postId, createdAt])
+}
+
+enum FriendStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+}
+
+/// เพื่อน (Society) — คู่ละแถวเดียว aId < bId · ปฏิเสธแล้วฝั่งผู้ขอยังเห็นเป็น "ส่งคำขอแล้ว"
+model Friendship {
+  id            String       @id @default(cuid())
+  aId           String
+  a             User         @relation("FriendA", fields: [aId], references: [id], onDelete: Cascade)
+  bId           String
+  b             User         @relation("FriendB", fields: [bId], references: [id], onDelete: Cascade)
+  requestedById String
+  status        FriendStatus @default(PENDING)
+  message       String?
+  acceptedAt    DateTime?
+  createdAt     DateTime     @default(now())
+
+  @@unique([aId, bId])
+  @@index([bId, status])
+  @@index([aId, status])
+}
