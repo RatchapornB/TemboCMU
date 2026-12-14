@@ -61,6 +61,120 @@ export const INTERESTS = [
   'กีฬา', 'ดนตรี', 'อาสาสมัคร', 'สังคมและวัฒนธรรม', 'วิทยาศาสตร์', 'อาหาร',
 ] as const;
 
+/**
+ * หัวข้อความสนใจแบบละเอียด (หน้า "ปรับแต่งความชอบ" สไตล์ Pinterest)
+ * แต่ละหัวข้ออยู่ใต้หมวดหลัก (INTERESTS) — เลือกหัวข้อแล้วได้หมวดหลักอัตโนมัติ · keywords ใช้จับคู่กับชื่อ/รายละเอียดโพสต์ในฟีด
+ */
+export interface InterestTopic { id: string; en: string; emoji: string; parent: Interest; keywords: string[] }
+export type Interest = (typeof INTERESTS)[number];
+const T = (id: string, en: string, emoji: string, parent: Interest, keywords: string[] = []): InterestTopic => ({ id, en, emoji, parent, keywords: [id, en.toLowerCase(), ...keywords] });
+export const INTEREST_TOPICS: readonly InterestTopic[] = [
+  T('เขียนโปรแกรม', 'Coding', '💻', 'เทคโนโลยี', ['programming', 'code', 'โค้ด', 'python', 'java']),
+  T('ปัญญาประดิษฐ์ (AI)', 'AI & Machine Learning', '🤖', 'เทคโนโลยี', ['ai', 'machine learning', 'chatgpt', 'เอไอ']),
+  T('ข้อมูลและสถิติ', 'Data & Analytics', '📊', 'เทคโนโลยี', ['data', 'ข้อมูล', 'สถิติ', 'analytics']),
+  T('เกมและอีสปอร์ต', 'Games & Esports', '🎮', 'เทคโนโลยี', ['game', 'เกม', 'esports']),
+  T('แกดเจ็ตและสมาร์ทโฟน', 'Gadgets', '📱', 'เทคโนโลยี', ['gadget', 'มือถือ', 'iphone']),
+  T('ความปลอดภัยไซเบอร์', 'Cybersecurity', '🔐', 'เทคโนโลยี', ['security', 'hacking', 'ไซเบอร์']),
+  T('หุ่นยนต์และ IoT', 'Robotics & IoT', '🦾', 'เทคโนโลยี', ['robot', 'หุ่นยนต์', 'iot', 'arduino']),
+  T('สตาร์ทอัพ', 'Startups', '🚀', 'ธุรกิจ', ['startup', 'pitch', 'นวัตกรรม']),
+  T('การตลาดและแบรนด์', 'Marketing', '📣', 'ธุรกิจ', ['marketing', 'การตลาด', 'แบรนด์']),
+  T('การลงทุนและการเงิน', 'Investing & Finance', '💹', 'ธุรกิจ', ['ลงทุน', 'หุ้น', 'finance', 'การเงิน', 'คริปโต']),
+  T('ขายของออนไลน์', 'E-commerce', '🛍️', 'ธุรกิจ', ['ขายของ', 'shopee', 'ecommerce']),
+  T('ฝึกงานและหางาน', 'Internships & Careers', '💼', 'ธุรกิจ', ['ฝึกงาน', 'intern', 'งาน', 'career', 'สมัครงาน']),
+  T('กราฟิกดีไซน์', 'Graphic Design', '🎨', 'ศิลปะและการออกแบบ', ['design', 'ออกแบบ', 'กราฟิก']),
+  T('UX/UI', 'UX/UI Design', '🖌️', 'ศิลปะและการออกแบบ', ['ux', 'ui', 'figma']),
+  T('ถ่ายภาพ', 'Photography', '📷', 'ศิลปะและการออกแบบ', ['photo', 'ถ่ายรูป', 'กล้อง']),
+  T('วาดรูปและภาพประกอบ', 'Drawing & Illustration', '✏️', 'ศิลปะและการออกแบบ', ['วาด', 'drawing', 'illustration']),
+  T('แฟชั่น', 'Fashion', '👗', 'ศิลปะและการออกแบบ', ['fashion', 'แต่งตัว', 'เสื้อผ้า']),
+  T('ภาพยนตร์และซีรีส์', 'Film & Series', '🎬', 'ศิลปะและการออกแบบ', ['หนัง', 'ซีรีส์', 'movie', 'film']),
+  T('งานคราฟต์และ DIY', 'Crafts & DIY', '🧶', 'ศิลปะและการออกแบบ', ['diy', 'คราฟต์', 'handmade']),
+  T('ออกกำลังกาย', 'Fitness', '🏋️', 'สุขภาพ', ['ฟิตเนส', 'gym', 'ยิม', 'workout']),
+  T('สุขภาพจิต', 'Mental Health', '🧠', 'สุขภาพ', ['ความเครียด', 'stress', 'mental', 'จิตใจ']),
+  T('การนอนหลับ', 'Sleep', '😴', 'สุขภาพ', ['นอน', 'sleep']),
+  T('โภชนาการ', 'Nutrition', '🥗', 'สุขภาพ', ['อาหารสุขภาพ', 'diet', 'nutrition']),
+  T('โยคะและสมาธิ', 'Yoga & Mindfulness', '🧘', 'สุขภาพ', ['โยคะ', 'สมาธิ', 'meditation']),
+  T('สกินแคร์และความงาม', 'Skincare & Beauty', '💄', 'สุขภาพ', ['สกินแคร์', 'แต่งหน้า', 'beauty', 'skincare']),
+  T('ฟุตบอล', 'Football', '⚽', 'กีฬา', ['football', 'บอล']),
+  T('บาสเกตบอล', 'Basketball', '🏀', 'กีฬา', ['basketball', 'บาส']),
+  T('วิ่ง', 'Running', '🏃', 'กีฬา', ['running', 'มาราธอน', 'run']),
+  T('แบดมินตัน', 'Badminton', '🏸', 'กีฬา', ['badminton', 'แบด']),
+  T('ว่ายน้ำ', 'Swimming', '🏊', 'กีฬา', ['swim']),
+  T('ปั่นจักรยาน', 'Cycling', '🚴', 'กีฬา', ['จักรยาน', 'cycling', 'bike']),
+  T('เดินป่าและแคมป์ปิ้ง', 'Hiking & Camping', '🏕️', 'กีฬา', ['เดินป่า', 'แคมป์', 'hiking', 'ดอยสุเทพ']),
+  T('เล่นดนตรี', 'Playing Music', '🎸', 'ดนตรี', ['กีตาร์', 'เปียโน', 'วงดนตรี', 'band']),
+  T('ร้องเพลง', 'Singing', '🎤', 'ดนตรี', ['ร้องเพลง', 'คาราโอเกะ', 'singing']),
+  T('คอนเสิร์ตและเทศกาล', 'Concerts & Festivals', '🎫', 'ดนตรี', ['คอนเสิร์ต', 'concert', 'festival', 'เทศกาล']),
+  T('K-pop', 'K-pop', '💜', 'ดนตรี', ['kpop', 'เกาหลี']),
+  T('ดนตรีไทย', 'Thai Music', '🪕', 'ดนตรี', ['ดนตรีไทย', 'สะล้อ', 'ซึง']),
+  T('คาเฟ่', 'Cafés', '☕', 'อาหาร', ['คาเฟ่', 'กาแฟ', 'cafe', 'coffee']),
+  T('สตรีทฟู้ด', 'Street Food', '🍜', 'อาหาร', ['สตรีทฟู้ด', 'ตลาด', 'ของกิน']),
+  T('ทำอาหารและขนม', 'Cooking & Baking', '🧁', 'อาหาร', ['ทำอาหาร', 'เบเกอรี่', 'cooking', 'baking']),
+  T('อาหารมังสวิรัติ', 'Vegetarian Food', '🥦', 'อาหาร', ['มังสวิรัติ', 'vegan', 'เจ']),
+  T('ชานมและเครื่องดื่ม', 'Bubble Tea & Drinks', '🧋', 'อาหาร', ['ชานม', 'ไข่มุก', 'bubble tea']),
+  T('ภาษาต่างประเทศ', 'Languages', '🗣️', 'การศึกษา', ['ภาษาอังกฤษ', 'ภาษาจีน', 'ภาษาญี่ปุ่น', 'language', 'ielts', 'toeic']),
+  T('ทุนเรียนต่อต่างประเทศ', 'Scholarships & Study Abroad', '🎓', 'การศึกษา', ['ทุน', 'scholarship', 'เรียนต่อ', 'exchange']),
+  T('เตรียมสอบ', 'Exam Prep', '📚', 'การศึกษา', ['สอบ', 'exam', 'ติว']),
+  T('อ่านหนังสือ', 'Reading', '📖', 'การศึกษา', ['หนังสือ', 'นิยาย', 'reading', 'book']),
+  T('งานวิจัย', 'Research', '🔬', 'การศึกษา', ['วิจัย', 'research', 'แบบสอบถาม']),
+  T('พัฒนาตัวเอง', 'Self-improvement', '🌱', 'การศึกษา', ['พัฒนาตัวเอง', 'productivity', 'soft skill']),
+  T('ลดขยะและรีไซเคิล', 'Zero Waste', '♻️', 'สิ่งแวดล้อม', ['รีไซเคิล', 'ขยะ', 'zero waste']),
+  T('ปลูกต้นไม้', 'Gardening', '🪴', 'สิ่งแวดล้อม', ['ต้นไม้', 'ปลูก', 'garden']),
+  T('สัตว์และสัตว์เลี้ยง', 'Animals & Pets', '🐶', 'สิ่งแวดล้อม', ['หมา', 'แมว', 'สัตว์เลี้ยง', 'pet']),
+  T('พลังงานและโลกร้อน', 'Climate & Energy', '🌍', 'สิ่งแวดล้อม', ['โลกร้อน', 'climate', 'พลังงาน', 'ฝุ่น pm2.5']),
+  T('ค่ายอาสา', 'Volunteer Camps', '🏗️', 'อาสาสมัคร', ['ค่ายอาสา', 'ค่าย', 'volunteer']),
+  T('สอนน้อง', 'Teaching Kids', '🧒', 'อาสาสมัคร', ['สอนน้อง', 'โรงเรียน', 'teaching']),
+  T('บริจาคและการกุศล', 'Charity', '🤝', 'อาสาสมัคร', ['บริจาค', 'charity', 'การกุศล']),
+  T('ท่องเที่ยว', 'Travel', '✈️', 'สังคมและวัฒนธรรม', ['เที่ยว', 'travel', 'trip']),
+  T('ประเพณีล้านนา', 'Lanna Culture', '🏮', 'สังคมและวัฒนธรรม', ['ล้านนา', 'ยี่เป็ง', 'สงกรานต์', 'ประเพณี']),
+  T('ประวัติศาสตร์', 'History', '🏛️', 'สังคมและวัฒนธรรม', ['ประวัติศาสตร์', 'history']),
+  T('การเมืองและสังคม', 'Politics & Society', '🗳️', 'สังคมและวัฒนธรรม', ['การเมือง', 'สังคม', 'politics']),
+  T('ชมรมและกิจกรรมนักศึกษา', 'Clubs & Student Life', '🎉', 'สังคมและวัฒนธรรม', ['ชมรม', 'club', 'สโมสร', 'รับน้อง']),
+  T('ดาราศาสตร์', 'Astronomy', '🔭', 'วิทยาศาสตร์', ['ดาว', 'astronomy', 'อวกาศ']),
+  T('การแพทย์', 'Medicine', '🩺', 'วิทยาศาสตร์', ['แพทย์', 'medical', 'โรค']),
+  T('เคมีและชีววิทยา', 'Chemistry & Biology', '🧪', 'วิทยาศาสตร์', ['เคมี', 'ชีวะ', 'biology', 'chemistry']),
+  T('คณิตศาสตร์', 'Mathematics', '➗', 'วิทยาศาสตร์', ['คณิต', 'math']),
+  T('เกษตรและอาหารแห่งอนาคต', 'Agritech', '🌾', 'วิทยาศาสตร์', ['เกษตร', 'agriculture', 'smart farm']),
+];
+export const topicOf = (id: string) => INTEREST_TOPICS.find((t) => t.id === id);
+export const topicLabel = (id: string) => { const t = topicOf(id); return t ? bi(t.en, t.id) : id; };
+/** สีพื้นของการ์ดแต่ละหมวด (หน้า Pinterest) */
+export const INTEREST_COLOR: Record<Interest, string> = {
+  'เทคโนโลยี': '#e6e0ff', 'สุขภาพ': '#ddf5e8', 'ธุรกิจ': '#fff1d6', 'ศิลปะและการออกแบบ': '#ffe0ee', 'การศึกษา': '#dfeeff', 'สิ่งแวดล้อม': '#e2f6d9',
+  'กีฬา': '#ffe6d9', 'ดนตรี': '#f1e0ff', 'อาสาสมัคร': '#fde8e8', 'สังคมและวัฒนธรรม': '#fff4c9', 'วิทยาศาสตร์': '#dcf4f7', 'อาหาร': '#ffead1',
+};
+export const PREFERENCE_TEXT_MAX = 2000;
+export const preferencesSchema = z.object({
+  interests: z.array(z.enum(INTERESTS)).max(12).default([]),
+  topics: z.array(z.string().refine((t) => !!topicOf(t), bi('Unknown topic', 'ไม่รู้จักหัวข้อนี้'))).max(60).default([]),
+  preferenceText: z.string().trim().max(PREFERENCE_TEXT_MAX).default(''),
+}).refine((v) => v.interests.length + v.topics.length > 0, { message: bi('Choose at least 1 interest', 'เลือกอย่างน้อย 1 ความสนใจ'), path: ['topics'] });
+export type PreferencesInput = z.input<typeof preferencesSchema>;
+
+const STOPWORDS = new Set(['และ', 'หรือ', 'ที่', 'ชอบ', 'ฉัน', 'เรา', 'ผม', 'หนู', 'มาก', 'ค่ะ', 'ครับ', 'คะ', 'นะ', 'เป็น', 'มี', 'ได้', 'ใน', 'การ', 'กับ', 'ให้', 'ไป', 'มา', 'จะ', 'ก็', 'แต่', 'ของ', 'อยาก', 'เวลา', 'ช่วง', 'นี้', 'ตอน', 'คือ', 'เรื่อง', 'อะไร', 'แบบ', 'เลย', 'ด้วย', 'หา', 'สาย', 'แถว', 'ไหน', 'บ้าง', 'กำลัง', 'สนใจ', 'อยู่', 'ทุก', 'วัน', 'the', 'and', 'like', 'love', 'with', 'for', 'about', 'really', 'very', 'looking', 'want', 'into']);
+/**
+ * ดึงคำสำคัญจากข้อความ "บอกเราเกี่ยวกับความชอบของคุณ" (ตัดคำภาษาไทยด้วย Intl.Segmenter) — ใช้จับคู่กับโพสต์ในฟีด
+ * (เวอร์ชันแรกใช้คำสำคัญ ต่อไปเปลี่ยนเป็นให้ AI วิเคราะห์ได้โดยไม่ต้องแก้ส่วนอื่น)
+ */
+export function preferenceKeywords(text: string | null | undefined, max = 40): string[] {
+  if (!text?.trim()) return [];
+  const out = new Set<string>();
+  const Seg = (Intl as unknown as { Segmenter?: new (l: string, o: { granularity: string }) => { segment: (s: string) => Iterable<{ segment: string; isWordLike?: boolean }> } }).Segmenter;
+  const words = Seg ? [...new Seg('th', { granularity: 'word' }).segment(text.toLowerCase())].filter((w) => w.isWordLike).map((w) => w.segment) : text.toLowerCase().split(/[\s,.!?;:()"'/]+/);
+  // หัวข้อที่ตรงกับข้อความ (เช่นเขียนว่า "ชอบไปคาเฟ่") — คำที่เป็นส่วนของหัวข้อนั้นไม่ต้องแยกนับซ้ำ
+  const low = text.toLowerCase();
+  const hit = INTEREST_TOPICS.map((t) => ({ t, k: t.keywords.filter((k) => k.length >= 2 && low.includes(k.toLowerCase())) })).filter((x) => x.k.length);
+  const covered = hit.flatMap((x) => x.k.map((k) => k.toLowerCase()));
+  const topicIds = hit.map((x) => x.t.id);
+  for (const w of words) {
+    const k = w.trim();
+    const thai = /[\u0E00-\u0E7F]/.test(k);
+    if (k.length < (thai ? 3 : 2) || STOPWORDS.has(k) || /^\d+$/.test(k) || covered.some((c) => c.includes(k))) continue;
+    out.add(k);
+    if (out.size + topicIds.length >= max) break;
+  }
+  return [...topicIds, ...out];
+}
+
 /** ชื่อคณะ/ความสนใจเก็บในฐานข้อมูลเป็นภาษาไทย — แสดงผลภาษาอังกฤษด้วยตารางนี้ */
 export const FACULTY_EN: Record<(typeof FACULTIES)[number], string> = {
   'มนุษยศาสตร์': 'Humanities', 'ศึกษาศาสตร์': 'Education', 'วิจิตรศิลป์': 'Fine Arts', 'สังคมศาสตร์': 'Social Sciences',
@@ -111,7 +225,8 @@ export const updateProfileSchema = z.object({
   displayName: z.string().trim().min(1).max(50),
   faculty: z.enum(FACULTIES),
   studyYear: z.number().int().min(1).max(8),
-  interests: z.array(z.enum(INTERESTS)).min(1, bi('Choose at least 1 interest', 'เลือกอย่างน้อย 1 ความสนใจ')).max(12),
+  /** ตั้งค่าที่หน้า "ปรับแต่งความชอบ" (PATCH /me/preferences) — ส่งมาด้วยก็ได้ (เข้ากันกับของเดิม) */
+  interests: z.array(z.enum(INTERESTS)).max(12).optional(),
   bio: z.string().trim().max(300).optional(),
   major: z.string().trim().max(80).optional(),
   skills: z.array(z.string().trim().min(1).max(24)).max(8).optional(),
@@ -135,6 +250,12 @@ export interface MeResponse {
   faculty: string | null;
   studyYear: number | null;
   interests: string[];
+  /** หัวข้อละเอียดที่เลือก (INTEREST_TOPICS) */
+  interestTopics: string[];
+  /** "บอกเราเกี่ยวกับความชอบของคุณ" */
+  preferenceText: string | null;
+  /** ตั้งค่าโปรไฟล์ครบ (ชื่อ คณะ ชั้นปี) */
+  profileDone: boolean;
   bio: string | null;
   major: string | null;
   skills: string[];
@@ -142,6 +263,9 @@ export interface MeResponse {
   cmuEmail: string | null;
   cmuVerified: boolean;
   role: 'MEMBER' | 'ADMIN';
+  /** สิทธิ์โพสต์เนื้อหาทางการ (แอดมินมอบให้) */
+  canPostUniversity: boolean;
+  canPostFaculty: boolean;
   referralCode: string;
   onboarded: boolean;
   balance: number;
@@ -152,7 +276,7 @@ export interface MeResponse {
 
 export interface SurveyBand { maxQuestions: number; minReward: number; suggestedReward: number; postFee: number }
 
-/** ตารางรางวัลขั้นต่ำ/ค่าแนะนำ/ค่าโพสต์ ตามจำนวนข้อ (docs/coin-rules.md ข้อ 1) */
+/** ตารางตามจำนวนข้อ — นโยบายใหม่ใช้แค่ suggestedReward เป็นค่าแนะนำ (ไม่มีรางวัลขั้นต่ำ, ค่าโพสต์มาจาก PlatformSettings) */
 export const SURVEY_BANDS: readonly SurveyBand[] = [
   { maxQuestions: 10, minReward: 2, suggestedReward: 5, postFee: 10 },
   { maxQuestions: 20, minReward: 4, suggestedReward: 10, postFee: 20 },
@@ -166,9 +290,6 @@ export const SURVEY_RULES = {
   MAX_REWARD: 1000,
   MAX_QUOTA: 1000,
   MAX_DURATION_DAYS: 60,
-  /** ระบบสมทบช่วงเปิดตัว (ข้อ 2) */
-  SUBSIDY_MAX_SURVEYS: 50,
-  SUBSIDY_MAX_AMOUNT: 100,
 } as const;
 
 export function surveyBand(questionCount: number): SurveyBand | null {
@@ -176,40 +297,43 @@ export function surveyBand(questionCount: number): SurveyBand | null {
   return SURVEY_BANDS.find((b) => questionCount <= b.maxQuestions) ?? null;
 }
 
-export function subsidyFor(targetPool: number) {
-  return Math.min(SURVEY_RULES.SUBSIDY_MAX_AMOUNT, Math.floor(targetPool / 2));
-}
-
 export interface SurveyQuote {
   band: SurveyBand;
   targetPool: number;
   postFee: number;
+  /** เหรียญที่ขอสนับสนุนจากแอดมิน (Request Support) — 0 = ไม่ขอ */
   subsidyAmount: number;
-  /** ผู้โพสต์ลงได้สูงสุดเท่านี้ (ส่วนที่เหลือให้ระบบ/เพื่อนเติม) */
+  /** ผู้โพสต์ลงได้สูงสุดเท่านี้ (ส่วนที่เหลือให้แอดมิน/เพื่อนเติม) */
   maxOwnerContribution: number;
-  /** ต้องลงอย่างน้อยพอจ่าย 1 คน */
+  /** ต้องลงอย่างน้อยพอจ่าย 1 คน (ไม่มีรางวัล = 0) */
   minOwnerContribution: number;
 }
 
-/** คำนวณค่าใช้จ่ายของแบบสอบถาม — ใช้ทั้งหน้าเว็บ (แสดงผล) และ API (ตัดสินจริง) */
-export function quoteSurvey(i: { questionCount: number; rewardPerResponse: number; quota: number; isFirstPost: boolean; withSubsidy: boolean; prizes?: number[] }): SurveyQuote | null {
+/**
+ * คำนวณค่าใช้จ่ายของแบบสอบถาม — ใช้ทั้งหน้าเว็บ (แสดงผล) และ API (ตัดสินจริง)
+ * นโยบายใหม่: ไม่มีรางวัลขั้นต่ำ (ให้ 0 ได้) · ค่าโพสต์มาจากโควตาโพสต์ฟรีรายเดือน (postingAllowance) · ขอสนับสนุนจากแอดมินได้
+ */
+export function quoteSurvey(i: { questionCount: number; rewardPerResponse: number; quota: number; postFee: number; supportAmount?: number; prizes?: number[] }): SurveyQuote | null {
   const band = surveyBand(i.questionCount);
   if (!band) return null;
   const draw = !!i.prizes?.length;
   // สุ่มจับรางวัล: ยอดรวม = ผลรวมรางวัลทุกอันดับ และต้องลงครบตั้งแต่แรก (ไม่รอเพื่อนเติม)
   const targetPool = draw ? i.prizes!.reduce((a, b) => a + b, 0) : i.rewardPerResponse * i.quota;
-  const subsidyAmount = i.withSubsidy ? subsidyFor(targetPool) : 0;
+  const subsidyAmount = Math.max(0, Math.min(i.supportAmount ?? 0, targetPool));
+  const rest = targetPool - subsidyAmount;
   return {
     band,
     targetPool,
-    postFee: i.isFirstPost ? 0 : band.postFee,
+    postFee: i.postFee,
     subsidyAmount,
-    maxOwnerContribution: targetPool - subsidyAmount,
-    minOwnerContribution: draw ? targetPool - subsidyAmount : Math.min(i.rewardPerResponse, targetPool - subsidyAmount),
+    maxOwnerContribution: rest,
+    minOwnerContribution: targetPool === 0 ? 0 : draw ? rest : Math.min(i.rewardPerResponse, rest),
   };
 }
 
 const coin = (max: number) => z.number({ invalid_type_error: bi('Must be a number', 'ต้องเป็นตัวเลข') }).int(bi('Must be a whole number', 'ต้องเป็นจำนวนเต็ม')).min(1).max(max);
+/** รางวัลต่อคน: 0 = ไม่มีรางวัล (นโยบายใหม่ไม่มีขั้นต่ำ) */
+const rewardCoin = (max: number) => z.number({ invalid_type_error: bi('Must be a number', 'ต้องเป็นตัวเลข') }).int(bi('Must be a whole number', 'ต้องเป็นจำนวนเต็ม')).min(0).max(max);
 
 // ───────────────────────── คำถาม / คำตอบ (ขั้นที่ 3) ─────────────────────────
 
@@ -378,11 +502,13 @@ export const createSurveySchema = z.object({
   externalUrl: httpsUrlSchema.optional(),
   /** EXTERNAL เท่านั้น: จำนวนข้อในฟอร์มภายนอก (ใช้คิดรางวัลขั้นต่ำและค่าโพสต์) */
   externalQuestionCount: z.number().int().min(1).max(SURVEY_RULES.MAX_QUESTIONS, bi(`Up to ${SURVEY_RULES.MAX_QUESTIONS} questions`, `ไม่เกิน ${SURVEY_RULES.MAX_QUESTIONS} ข้อ`)).optional(),
-  rewardPerResponse: coin(SURVEY_RULES.MAX_REWARD),
+  rewardPerResponse: rewardCoin(SURVEY_RULES.MAX_REWARD),
   quota: coin(SURVEY_RULES.MAX_QUOTA),
   closesAt: z.coerce.date(),
   ownerContribution: z.number().int().min(0),
-  requestSubsidy: z.boolean().default(false),
+  /** Request Support: เหรียญที่ขอให้แอดมินสนับสนุน (0 = ไม่ขอ) — แอดมินอนุมัติ/ปฏิเสธ/ปรับจำนวนได้ */
+  supportAmount: z.number().int().min(0).default(0),
+  supportReason: z.string().trim().max(500).optional().default(''),
   category: z.enum(CATEGORY_KEYS).optional(),
   estMinutes: z.number().int().refine((m) => EST_MINUTES.some((e) => e.value === m), bi('Choose a completion time from the list', 'เลือกเวลาทำจากรายการ')).optional(),
   eligibleFaculties: z.array(z.enum(FACULTIES)).max(FACULTIES.length).default([]),
@@ -399,10 +525,8 @@ export const createSurveySchema = z.object({
     ctx.addIssue({ code: 'custom', path: ['externalUrl'], message: bi('Please enter your Google Form link', 'กรุณากรอกลิงก์ Google Form ของคุณ') });
   }
   if (v.rewardMode === 'DRAW') {
-    const band = surveyBand(surveyQuestionCount(v));
     if (!v.prizes.length) ctx.addIssue({ code: 'custom', path: ['prizes'], message: bi('Add at least 1 prize', 'ใส่รางวัลอย่างน้อย 1 รางวัล') });
     if (v.prizes.length > v.quota) ctx.addIssue({ code: 'custom', path: ['prizes'], message: bi('There cannot be more prizes than participants', 'จำนวนรางวัลต้องไม่เกินจำนวนผู้ตอบ') });
-    if (band && v.prizes.some((p) => p < band.minReward)) ctx.addIssue({ code: 'custom', path: ['prizes'], message: bi(`Each prize must be at least ${band.minReward} Coin`, `แต่ละรางวัลต้องอย่างน้อย ${band.minReward} เหรียญ`) });
     if (v.rewardPerResponse !== Math.max(0, ...v.prizes)) ctx.addIssue({ code: 'custom', path: ['rewardPerResponse'], message: bi('rewardPerResponse must equal the top prize', 'rewardPerResponse ต้องเท่ากับรางวัลสูงสุด') });
   } else if (v.prizes.length) {
     ctx.addIssue({ code: 'custom', path: ['prizes'], message: bi('Prizes are only for lucky draws', 'ใส่รางวัลรายอันดับเฉพาะแบบสุ่มจับรางวัล') });
@@ -414,10 +538,8 @@ export const createSurveySchema = z.object({
     if (v.questions.length) ctx.addIssue({ code: 'custom', path: ['questions'], message: bi('Link surveys do not need questions in TEMBO', 'แบบสอบถามลิงก์ภายนอกไม่ต้องสร้างคำถามใน TEMBO') });
   }
   const n = surveyQuestionCount(v);
-  const band = surveyBand(n);
-  if (band && v.rewardPerResponse < band.minReward) {
-    ctx.addIssue({ code: 'custom', path: ['rewardPerResponse'], message: bi(`A ${n}-question survey needs at least ${band.minReward} Coin per person`, `แบบสอบถาม ${n} ข้อ ต้องให้รางวัลอย่างน้อย ${band.minReward} เหรียญ/คน`) });
-  }
+  if (!surveyBand(n) && n > 0) ctx.addIssue({ code: 'custom', path: ['questions'], message: bi(`Up to ${SURVEY_RULES.MAX_QUESTIONS} questions`, `ไม่เกิน ${SURVEY_RULES.MAX_QUESTIONS} คำถาม`) });
+  if (v.rewardMode === 'DRAW' && v.supportAmount > 0) ctx.addIssue({ code: 'custom', path: ['supportAmount'], message: bi('Lucky draws are funded by the creator only', 'สุ่มจับรางวัลต้องใช้เหรียญของผู้สร้างเท่านั้น') });
   const now = Date.now();
   if (v.closesAt.getTime() < now + 60 * 60_000) {
     ctx.addIssue({ code: 'custom', path: ['closesAt'], message: bi('The closing date must be at least 1 hour from now', 'วันปิดรับต้องอยู่ในอนาคตอย่างน้อย 1 ชั่วโมง') });
@@ -560,7 +682,7 @@ export interface SurveyDetail extends SurveySummary {
   winners: { rank: number; prize: number; name: string | null }[];
 }
 
-export interface SurveyQuoteResponse { isFirstPost: boolean; subsidy: { eligible: boolean; reason: string | null; remainingSlots: number } }
+export interface SurveyQuoteResponse { posting: PostingAllowance; support: SupportBudget & { eligible: boolean; reason: string | null } }
 
 export interface SurveyForm {
   id: string;
@@ -590,8 +712,6 @@ export type EventCategory = (typeof EVENT_CATEGORIES)[number];
 export const EVENT_CATEGORY_LABEL: Record<EventCategory, string> = { UNIVERSITY: bi('University', 'มหาวิทยาลัย'), FACULTY: bi('Faculty', 'คณะ'), CLUB: bi('Club', 'ชมรม') };
 
 export const EVENT_RULES = {
-  /** ค่าโพสต์ Event (ไม่มีสิทธิ์โพสต์แรกฟรี) — คืนให้ถ้าแอดมินไม่อนุมัติหรือยกเลิกก่อนอนุมัติ */
-  POST_FEE: 10,
   MAX_REWARD: 100,
   MAX_REWARD_SLOTS: 1000,
   MAX_CAPACITY: 5000,
@@ -608,9 +728,10 @@ export const EVENT_RULES = {
 } as const;
 
 /** Coin ที่ต้องล็อกตอนสร้าง Event = ค่าโพสต์ + รางวัล × จำนวนคนที่ได้รางวัล */
-export function quoteEvent(i: { rewardPerCheckIn: number; rewardSlots: number }) {
+export function quoteEvent(i: { rewardPerCheckIn: number; rewardSlots: number; postFee?: number }) {
   const rewardPool = i.rewardPerCheckIn > 0 ? i.rewardPerCheckIn * i.rewardSlots : 0;
-  return { postFee: EVENT_RULES.POST_FEE, rewardPool, total: EVENT_RULES.POST_FEE + rewardPool };
+  const postFee = i.postFee ?? 0;
+  return { postFee, rewardPool, total: postFee + rewardPool };
 }
 
 const optionalUrl = z.union([httpsUrlSchema, z.literal('').transform(() => undefined)]).optional();
@@ -629,6 +750,9 @@ export const createEventSchema = z.object({
   registrationUrl: optionalUrl,
   rewardPerCheckIn: z.number().int().min(0).max(EVENT_RULES.MAX_REWARD).default(0),
   rewardSlots: z.number().int().min(0).max(EVENT_RULES.MAX_REWARD_SLOTS).default(0),
+  /** Request Support: ขอเหรียญสนับสนุนรางวัลจากแอดมิน (0 = ไม่ขอ) */
+  supportAmount: z.number().int().min(0).default(0),
+  supportReason: z.string().trim().max(500).optional().default(''),
   /** ปิดรับสมัครเมื่อ (ไม่ใส่ = รับจนกิจกรรมเริ่ม) */
   registrationClosesAt: z.coerce.date().nullable().default(null),
   eligibleFaculties: z.array(z.enum(FACULTIES)).max(FACULTIES.length).default([]),
@@ -682,7 +806,8 @@ export type ReviewEventInput = z.infer<typeof reviewEventSchema>;
 
 export type EventStatus = 'PENDING_REVIEW' | 'PUBLISHED' | 'REJECTED' | 'CANCELLED' | 'ENDED';
 export type RegistrationStatus = 'REGISTERED' | 'WAITLISTED' | 'CANCELLED';
-export const EVENT_FILTERS = ['all', 'UNIVERSITY', 'FACULTY', 'CLUB', 'mine', 'saved'] as const;
+/** เมนู Events: All / University / Faculty / Clubs / Saved / My Events */
+export const EVENT_FILTERS = ['all', 'UNIVERSITY', 'FACULTY', 'CLUB', 'saved', 'mine'] as const;
 export type EventFilter = (typeof EVENT_FILTERS)[number];
 
 export interface EventSummary {
@@ -738,6 +863,10 @@ export interface EventDetail extends EventSummary {
   registerBlockedReason: string | null;
   // เฉพาะผู้จัด
   postFee: number;
+  /** คำขอสนับสนุนจากแอดมิน */
+  subsidyStatus: SubsidyStatus;
+  subsidyAmount: number;
+  subsidyNote: string | null;
   escrowBalance: number | null;
   rewardSlots: number;
   rewardedCount: number;
@@ -750,14 +879,19 @@ export interface CheckInResponse { checkedInAt: string; reward: number; balance:
 
 // ───────────────────────── ฟีดรวม + จับคู่ความสนใจ (ขั้นที่ 5) ─────────────────────────
 
-export const FEED_TABS = ['all', 'foryou'] as const;
+/** เมนู Feed: For You (ตามความสนใจ) / Faculty (คณะของฉัน) / University (ทางการ) */
+export const FEED_TABS = ['foryou', 'faculty', 'university'] as const;
+/** เมนู All (Explore Everything): ใหม่สุด / ใกล้หมดเขต / รางวัลสูงสุด / บันทึกไว้ — รวมทุกประเภท */
+export const EXPLORE_SORTS = ['newest', 'closing', 'rewards', 'saved'] as const;
+export type ExploreSort = (typeof EXPLORE_SORTS)[number];
 export type FeedTab = (typeof FEED_TABS)[number];
 
 export type FeedItem =
   | { kind: 'survey'; id: string; score: number; reasons: string[]; survey: SurveySummary }
-  | { kind: 'event'; id: string; score: number; reasons: string[]; event: EventSummary };
+  | { kind: 'event'; id: string; score: number; reasons: string[]; event: EventSummary }
+  | { kind: 'tutor'; id: string; score: number; reasons: string[]; tutor: TutorPostSummary };
 
-export interface FeedViewer { interests: string[]; faculty: string | null; /** แท็กของกิจกรรมที่กด "สนใจ" ไว้ */ savedTags?: string[] }
+export interface FeedViewer { interests: string[]; faculty: string | null; /** แท็กของกิจกรรมที่กด "สนใจ" ไว้ */ savedTags?: string[]; /** หัวข้อละเอียดที่เลือก */ topics?: string[]; /** คำสำคัญจากข้อความเล่าความชอบ (preferenceKeywords) */ keywords?: string[] }
 
 /**
  * คะแนนจับคู่ของโพสต์ในฟีด "ฟีดของคุณ" (docs/coin-rules.md ข้อ 1: รางวัลสูงช่วยดันฟีด แต่เป็นแค่ปัจจัยหนึ่ง)
@@ -773,6 +907,16 @@ export function scoreFeedItem(item: { kind: 'survey'; survey: SurveySummary } | 
   const reasons = matched.map((t) => bi(`You like ${INTEREST_EN[t as keyof typeof INTEREST_EN] ?? t}`, `สนใจ${t}`));
   let score = matched.length * 2;
   let relevant = matched.length > 0;
+  // หัวข้อละเอียด + ข้อความเล่าความชอบ: จับคู่กับชื่อ/รายละเอียด/แท็กของโพสต์
+  const text = (item.kind === 'survey' ? `${item.survey.title} ${item.survey.description ?? ''} ${item.survey.tags.join(' ')}` : `${item.event.title} ${item.event.hostName} ${item.event.location} ${item.event.tags.join(' ')}`).toLowerCase();
+  const topicHit = (viewer.topics ?? []).map(topicOf).filter((t): t is InterestTopic => !!t && t.keywords.some((k) => k.length >= 2 && text.includes(k.toLowerCase()))).slice(0, 2);
+  if (topicHit.length) { score += topicHit.length * 1.5; relevant = true; reasons.unshift(...topicHit.map((t) => bi(`You like ${t.en}`, `สนใจ${t.id}`))); }
+  const kwHit = (viewer.keywords ?? []).filter((k) => {
+    if (topicHit.some((t) => t.id === k)) return false;
+    const tp = topicOf(k); // คำสำคัญที่เป็นหัวข้อ → ใช้ keywords ของหัวข้อนั้นจับคู่
+    return tp ? tp.keywords.some((w) => w.length >= 2 && text.includes(w.toLowerCase())) : text.includes(k);
+  }).slice(0, 2);
+  if (kwHit.length) { score += kwHit.length; relevant = true; reasons.push(bi('Matches what you told us', 'ตรงกับที่คุณเล่าไว้')); }
   if (item.kind === 'survey') {
     const s = item.survey;
     if (viewer.faculty && s.ownerFaculty === viewer.faculty) { score += 1; relevant = true; reasons.push(bi('Your faculty', 'คณะเดียวกับคุณ')); }
@@ -793,16 +937,18 @@ export function scoreFeedItem(item: { kind: 'survey'; survey: SurveySummary } | 
 // ───────────────────────── กระเป๋า Coin ─────────────────────────
 
 export type TxType = 'SIGNUP_BONUS' | 'ADMIN_ADJUST' | 'POST_FEE' | 'ESCROW_FUND' | 'SUBSIDY' | 'SURVEY_REWARD' | 'ESCROW_REFUND' | 'EVENT_REWARD'
-  | 'REWARD_REDEEM' | 'REWARD_REFUND' | 'QUEST_REWARD' | 'TUTOR_DEPOSIT' | 'TUTOR_REFUND' | 'TUTOR_FORFEIT' | 'REVIEW_REWARD';
+  | 'REWARD_REDEEM' | 'REWARD_REFUND' | 'QUEST_REWARD' | 'TUTOR_DEPOSIT' | 'TUTOR_REFUND' | 'TUTOR_FORFEIT' | 'REVIEW_REWARD'
+  | 'TUTOR_PAYOUT' | 'PLATFORM_FEE';
 export const TX_LABEL: Record<TxType, string> = {
   SIGNUP_BONUS: bi('Sign-up bonus', 'โบนัสสมัครสมาชิก'), ADMIN_ADJUST: bi('Admin adjustment', 'ปรับยอดโดยแอดมิน'),
-  POST_FEE: bi('Posting fee', 'ค่าโพสต์'), ESCROW_FUND: bi('Reward funding', 'ลงเหรียญรางวัล'), SUBSIDY: bi('Launch subsidy', 'ระบบสมทบ'),
+  POST_FEE: bi('Posting fee', 'ค่าโพสต์'), ESCROW_FUND: bi('Reward funding', 'ลงเหรียญรางวัล'), SUBSIDY: bi('TEMBO support', 'เงินสนับสนุนจาก TEMBO'),
   SURVEY_REWARD: bi('Survey reward', 'รางวัลตอบแบบสอบถาม'), ESCROW_REFUND: bi('Coin refund', 'คืนเหรียญ'),
   EVENT_REWARD: bi('Event check-in reward', 'รางวัลเช็กอินกิจกรรม'), REWARD_REDEEM: bi('Reward redemption', 'แลกของรางวัล'),
   REWARD_REFUND: bi('Redemption refund', 'คืนเหรียญจากการแลกของรางวัล'),
   QUEST_REWARD: bi('Quest reward', 'รางวัลภารกิจ'),
-  TUTOR_DEPOSIT: bi('Tutor booking deposit', 'มัดจำจองติวเตอร์'), TUTOR_REFUND: bi('Tutor deposit returned', 'คืนมัดจำติวเตอร์'),
+  TUTOR_DEPOSIT: bi('Tutor booking payment', 'ชำระค่าเรียนติวเตอร์'), TUTOR_REFUND: bi('Tutor booking refund', 'คืนค่าเรียนติวเตอร์'),
   TUTOR_FORFEIT: bi('Tutor deposit forfeited', 'มัดจำติวเตอร์ถูกริบ'), REVIEW_REWARD: bi('Review reward', 'รางวัลเขียนรีวิว'),
+  TUTOR_PAYOUT: bi('Tutoring income', 'รายได้จากการสอน'), PLATFORM_FEE: bi('Platform fee', 'ค่าธรรมเนียมแพลตฟอร์ม'),
 };
 export interface WalletEntry { id: string; delta: number; type: TxType; memo: string | null; createdAt: string }
 export interface WalletResponse { balance: number; earned: number; spent: number; entries: WalletEntry[]; nextBefore: string | null }
@@ -1112,7 +1258,7 @@ export interface TutorPerson { id: string; name: string; faculty: string | null;
 export interface TutorPostSummary {
   id: string; tutor: TutorPerson; subject: TutorSubject; topic: string; description: string; tags: string[];
   pricePerHour: number; mode: TutorMode; place: string | null; coverUrl: string | null; durations: number[];
-  rating: number | null; ratingCount: number; bookingCount: number; open: boolean;
+  rating: number | null; ratingCount: number; bookingCount: number; open: boolean; saved: boolean;
   /** เวลาว่างใกล้ที่สุดที่จองได้ (ไม่มี = null) */
   nextSlot: string | null; isMine: boolean; createdAt: string;
 }
@@ -1124,7 +1270,8 @@ export interface TutorPostDetail extends TutorPostSummary {
   bookBlocked: string | null;
 }
 export interface TutorSlot { startsAt: string; available: boolean }
-export const TUTOR_FILTERS = ['all', 'class', 'booked', 'mytutor', 'board'] as const;
+/** เมนู Tutor: All (ติวเตอร์) / Classes (คลาสเรียน) / My Bookings / My Classes */
+export const TUTOR_FILTERS = ['all', 'classes', 'bookings', 'myclasses'] as const;
 export type TutorFilter = (typeof TUTOR_FILTERS)[number];
 
 export const createBookingSchema = z.object({
@@ -1155,7 +1302,11 @@ export interface TutorBookingItem {
   post: { id: string; topic: string; subject: TutorSubject };
   tutor: TutorPerson; learner: TutorPerson;
   startsAt: string; endsAt: string; minutes: number; price: number; mode: TutorMode; place: string | null;
+  /** deposit = ค่าเรียนที่ผู้เรียนจ่ายเข้า Escrow · forfeited = ส่วนที่จ่ายให้ติวเตอร์ (ก่อนหักค่าธรรมเนียม) */
   deposit: number; refunded: number; forfeited: number;
+  feePercent: number; platformFee: number; tutorPayout: number;
+  /** ประมาณการตอนเรียนเสร็จ: ค่าธรรมเนียม / ติวเตอร์ได้รับ */
+  feePreview: { fee: number; net: number };
   status: TutorBookingStatus; phase: BookingPhase;
   note: string | null; cancelReason: string | null; cancelledByMe: boolean;
   myReport: string | null; otherReport: string | null; myReportAt: string | null;
@@ -1167,7 +1318,7 @@ export interface TutorBookingItem {
 }
 export interface TutorBoard {
   posts: TutorPostSummary[];
-  stats: { upcoming: number; completed: number; students: number; earnedBaht: number; rating: number | null; ratingCount: number };
+  stats: { upcoming: number; completed: number; students: number; /** เหรียญที่ได้รับจริง (หลังหักค่าธรรมเนียม) */ earned: number; rating: number | null; ratingCount: number };
 }
 export interface AdminDisputeItem extends TutorBookingItem { learnerReport: string | null; tutorReport: string | null }
 
@@ -1203,3 +1354,123 @@ export interface FriendsResponse {
   incoming: (SocietyPerson & { message: string | null; at: string })[];
   outgoing: (SocietyPerson & { at: string })[];
 }
+
+export interface OfficialPoster { id: string; name: string; email: string; faculty: string | null; canPostUniversity: boolean; canPostFaculty: boolean }
+export const officialPosterSchema = z.object({ email: z.string().trim().toLowerCase().email(), canPostUniversity: z.boolean(), canPostFaculty: z.boolean() });
+
+// ───────────────────────── นโยบายรางวัลและรายได้ (Reward, Incentive & Monetization Policy) ─────────────────────────
+// ค่าทั้งหมดแอดมินปรับได้จากหลังบ้าน (Admin Configuration) — ค่าเริ่มต้นอยู่ที่นี่
+
+export interface PlatformSettings {
+  /** ผู้ยืนยันอีเมลมหาวิทยาลัย: โพสต์ฟรีต่อเดือน (แบบสอบถาม + กิจกรรม นับรวมกัน) */
+  freePostsPerMonth: number;
+  /** ค่าโพสต์สำหรับผู้ยังไม่ยืนยัน (และผู้ยืนยันที่ใช้โควตาฟรีหมดแล้ว) */
+  postFee: number;
+  /** รางวัลต่อคนต่ำสุด/สูงสุด (0 = ให้โพสต์แบบไม่มีรางวัลได้) */
+  minReward: number;
+  maxReward: number;
+  /** งบสนับสนุนจากแอดมิน */
+  supportTotalBudget: number;
+  supportMaxPerPost: number;
+  supportMaxPerParticipant: number;
+  /** ค่าธรรมเนียมติวเตอร์ (% ของค่าเรียน) */
+  tutorFeePercent: number;
+  /** สิทธิ์การสร้างเนื้อหาของผู้ที่ยังไม่ยืนยันอีเมลมหาวิทยาลัย */
+  unverifiedCanPost: { survey: boolean; event: boolean; tutor: boolean };
+  /** ปรับภารกิจ: รางวัล / เป้าหมาย / เปิด-ปิด (ตาม id ใน QUESTS) */
+  quests: Record<string, { reward?: number; target?: number; enabled?: boolean }>;
+}
+export const PLATFORM_DEFAULTS: PlatformSettings = {
+  freePostsPerMonth: 5, postFee: 50, minReward: 0, maxReward: 1000,
+  supportTotalBudget: 5000, supportMaxPerPost: 500, supportMaxPerParticipant: 20,
+  tutorFeePercent: 5, unverifiedCanPost: { survey: true, event: true, tutor: false }, quests: {},
+};
+const nonNeg = (max: number) => z.number().int().min(0).max(max);
+export const platformSettingsSchema = z.object({
+  freePostsPerMonth: nonNeg(100), postFee: nonNeg(10_000), minReward: nonNeg(1000), maxReward: z.number().int().min(1).max(100_000),
+  supportTotalBudget: nonNeg(10_000_000), supportMaxPerPost: nonNeg(1_000_000), supportMaxPerParticipant: nonNeg(10_000),
+  tutorFeePercent: z.number().min(0).max(50),
+  unverifiedCanPost: z.object({ survey: z.boolean(), event: z.boolean(), tutor: z.boolean() }),
+  quests: z.record(z.object({ reward: nonNeg(10_000).optional(), target: z.number().int().min(1).max(10_000).optional(), enabled: z.boolean().optional() })).default({}),
+}).refine((v) => v.minReward <= v.maxReward, { message: bi('Minimum reward must not exceed maximum', 'รางวัลต่ำสุดต้องไม่เกินสูงสุด'), path: ['minReward'] });
+
+/** สิทธิ์โพสต์ของผู้ใช้เดือนนี้ */
+export interface PostingAllowance {
+  verified: boolean; freePerMonth: number; usedThisMonth: number; freeLeft: number;
+  /** ค่าโพสต์ของโพสต์ถัดไป (0 = ฟรี) */
+  nextFee: number;
+  minReward: number; maxReward: number;
+}
+/** งบสนับสนุน (Admin Support & Budget Management) */
+export interface SupportBudget { total: number; used: number; pending: number; remaining: number; maxPerPost: number; maxPerParticipant: number }
+export interface SupportRequestItem {
+  id: string; kind: 'SURVEY' | 'EVENT'; title: string; description: string | null; reason: string | null;
+  owner: { name: string | null; email: string; faculty: string | null; verified: boolean };
+  participants: number; rewardPerParticipant: number; requested: number; responses: number; createdAt: string;
+}
+export const reviewSupportSchema = z.object({ approve: z.boolean(), amount: z.number().int().min(0).optional(), note: z.string().trim().max(300).optional() });
+export interface SupportHistoryItem { id: string; kind: 'SURVEY' | 'EVENT'; title: string; status: string; requested: number; approved: number; participants: number; reached: number; createdAt: string }
+export interface AdminOverview {
+  budget: SupportBudget; history: SupportHistoryItem[];
+  revenue: { postFees: number; tutorFees: number; total: number };
+}
+
+// ───────── โฆษณาและประชาสัมพันธ์ (Advertisement & Promotion) ─────────
+export const AD_KINDS = ['BANNER', 'FEATURED'] as const;
+export type AdKind = (typeof AD_KINDS)[number];
+export const AD_TARGETS = ['SURVEY', 'EVENT', 'TUTOR'] as const;
+export const adInputSchema = z.object({
+  kind: z.enum(AD_KINDS),
+  title: z.string().trim().min(2).max(100),
+  body: z.string().trim().max(200).optional().default(''),
+  advertiser: z.string().trim().min(2).max(100),
+  imageUrl: z.union([httpsUrlSchema, z.literal('')]).optional().default(''),
+  linkUrl: z.union([httpsUrlSchema, z.literal('')]).optional().default(''),
+  targetType: z.enum(AD_TARGETS).optional(),
+  targetId: z.string().trim().max(50).optional(),
+  startsAt: z.coerce.date(),
+  endsAt: z.coerce.date(),
+  active: z.boolean().default(true),
+  /** ราคาที่ตกลงกับผู้ลงโฆษณา (บันทึกไว้อ้างอิง ไม่ได้เรียกเก็บผ่านระบบ) */
+  priceNote: z.string().trim().max(100).optional().default(''),
+}).refine((a) => a.endsAt > a.startsAt, { message: bi('End after start', 'วันสิ้นสุดต้องหลังวันเริ่ม'), path: ['endsAt'] })
+  .refine((a) => a.kind === 'BANNER' || (!!a.targetType && !!a.targetId), { message: bi('Pick the post to feature', 'เลือกโพสต์ที่จะโปรโมต'), path: ['targetId'] });
+export type AdInput = z.input<typeof adInputSchema>;
+export interface AdItem {
+  id: string; kind: AdKind; title: string; body: string | null; advertiser: string; imageUrl: string | null; linkUrl: string | null;
+  targetType: 'SURVEY' | 'EVENT' | 'TUTOR' | null; targetId: string | null; startsAt: string; endsAt: string; active: boolean;
+  priceNote: string | null; impressions: number; clicks: number;
+}
+export interface ActiveAds { banners: AdItem[]; featured: (FeedItem & { adId: string })[] }
+
+/** ค่าธรรมเนียมติวเตอร์: คืน { fee, net } จากค่าเรียน (เหรียญ) */
+export function tutorFee(price: number, percent: number) {
+  const fee = Math.round((price * percent) / 100);
+  return { fee, net: price - fee };
+}
+
+// ───────── To-do (คอลัมน์ขวาของหน้า All / Feed) ─────────
+export type TodoTone = 'danger' | 'warning' | 'info' | 'success';
+export interface TodoItem {
+  id: string; title: string; link: string;
+  /** ป้ายใต้หัวข้อ เช่น "ครบกำหนดวันนี้" */
+  badge: string | null; tone: TodoTone; done: boolean;
+}
+export interface TodoResponse { items: TodoItem[]; pending: number }
+
+// ───────── สนใจลงโฆษณา → ส่งข้อความหาแอดมิน ─────────
+export const AD_PLACEMENTS = ['TOP_BANNER', 'SIDEBAR', 'IN_FEED', 'FEATURED', 'NOT_SURE'] as const;
+export type AdPlacement = (typeof AD_PLACEMENTS)[number];
+export const AD_PLACEMENT_LABEL: Record<AdPlacement, string> = {
+  TOP_BANNER: bi('Top banner (full width)', 'แบนเนอร์บนสุด (เต็มความกว้าง)'),
+  SIDEBAR: bi('Side box 300 × 250', 'กล่องด้านข้าง 300 × 250'),
+  IN_FEED: bi('Card inside the feed', 'การ์ดแทรกในฟีด'),
+  FEATURED: bi('Pin my post on top', 'ปักหมุดโพสต์ของฉันไว้บนสุด'),
+  NOT_SURE: bi('Not sure yet', 'ยังไม่แน่ใจ ขอคำแนะนำ'),
+};
+export const adInquirySchema = z.object({
+  placement: z.enum(AD_PLACEMENTS).default('NOT_SURE'),
+  organization: z.string().trim().max(100).optional().default(''),
+  note: z.string().trim().max(500).optional().default(''),
+});
+export type AdInquiryInput = z.input<typeof adInquirySchema>;
