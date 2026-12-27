@@ -36,7 +36,7 @@ const sameCode = (a: string, b: string) => {
 type Db = Tx | PrismaService;
 
 const surveyInclude = {
-  owner: { select: { displayName: true, faculty: true } },
+  owner: { select: { displayName: true, faculty: true, cmuVerifiedAt: true } },
   escrowWallet: { select: { balance: true } },
 } satisfies Prisma.SurveyInclude;
 type SurveyRow = Prisma.SurveyGetPayload<{ include: typeof surveyInclude }>;
@@ -113,6 +113,7 @@ export class SurveysService implements OnModuleInit, OnModuleDestroy {
           estMinutes: input.estMinutes ?? null,
           eligibleFaculties: [...new Set(input.eligibleFaculties)],
           eligibleYears: [...new Set(input.eligibleYears)].sort(),
+          verifiedOnly: input.verifiedOnly,
           rewardMode: input.rewardMode,
           prizes,
           questionCount,
@@ -356,7 +357,7 @@ export class SurveysService implements OnModuleInit, OnModuleDestroy {
     if (s.mode === 'IN_APP' && !(await db.surveyQuestion.count({ where: { surveyId: s.id } }))) return { reason: bi('This survey has no questions yet', 'แบบสอบถามนี้ยังไม่มีคำถาม (สร้างก่อนมีระบบคำถาม)') };
     if (s.webhookSecret && !s.webhookConnectedAt) return { reason: bi('The owner has not finished connecting the Google Form to TEMBO yet', 'ผู้โพสต์ยังเชื่อม Google Form กับ TEMBO ไม่เสร็จ') };
     const user = await db.user.findUniqueOrThrow({ where: { id: userId }, select: { cmuVerifiedAt: true, faculty: true, studyYear: true } });
-    if (!user.cmuVerifiedAt) return { reason: bi('Verify your @cmu.ac.th email to earn Coin', 'ต้องยืนยันอีเมล @cmu.ac.th ก่อนจึงจะรับเหรียญได้') };
+    if (s.verifiedOnly && !user.cmuVerifiedAt) return { reason: bi('Open only to CMU students with a verified @cmu.ac.th email', 'เปิดให้เฉพาะนักศึกษา มช. ที่ยืนยันอีเมล @cmu.ac.th แล้ว') };
     if (s.eligibleFaculties.length && !(user.faculty && s.eligibleFaculties.includes(user.faculty))) return { reason: bi(`Open only to the Faculty of ${s.eligibleFaculties.map((f) => FACULTY_EN[f as keyof typeof FACULTY_EN] ?? f).join(', ')}`, `เปิดให้เฉพาะคณะ${s.eligibleFaculties.join(', ')}`) };
     if (s.eligibleYears.length && !(user.studyYear && s.eligibleYears.includes(user.studyYear))) return { reason: bi(`Open only to year ${s.eligibleYears.join(', ')} students`, `เปิดให้เฉพาะชั้นปีที่ ${s.eligibleYears.join(', ')}`) };
     if (s.rewardMode === 'EQUAL' && s.escrowWallet.balance < s.rewardPerResponse) return { reason: bi('This survey has run out of reward Coin. Wait for the owner or a friend to add more.', 'เหรียญรางวัลของแบบสอบถามนี้หมดแล้ว รอผู้โพสต์หรือเพื่อนเติม') };
@@ -500,7 +501,7 @@ export class SurveysService implements OnModuleInit, OnModuleDestroy {
   private summary(s: SurveyRow, viewerId: string, responded = false, saved = false): SurveySummary {
     const left = Math.max(0, s.quota - s.responsesCount);
     return {
-      id: s.id, isMine: s.ownerId === viewerId, mode: s.mode, title: s.title, description: s.description, tags: s.tags, ownerName: s.owner.displayName, ownerFaculty: s.owner.faculty, questionCount: s.questionCount,
+      id: s.id, isMine: s.ownerId === viewerId, mode: s.mode, title: s.title, description: s.description, tags: s.tags, ownerName: s.owner.displayName, ownerFaculty: s.owner.faculty, ownerVerified: !!s.owner.cmuVerifiedAt, verifiedOnly: s.verifiedOnly, questionCount: s.questionCount,
       rewardPerResponse: s.rewardPerResponse, quota: s.quota, responsesCount: s.responsesCount,
       status: s.status, closesAt: s.closesAt.toISOString(),
       payableResponses: s.status === 'CLOSED' ? 0 : s.rewardMode === 'DRAW' ? left : s.rewardPerResponse === 0 ? left : Math.min(left, Math.floor(s.escrowWallet.balance / s.rewardPerResponse)),
@@ -601,6 +602,7 @@ export class SurveysService implements OnModuleInit, OnModuleDestroy {
           closesAt: input.closesAt,
           eligibleFaculties: input.eligibleFaculties ? [...new Set(input.eligibleFaculties)] : undefined,
           eligibleYears: input.eligibleYears ? [...new Set(input.eligibleYears)].sort() : undefined,
+          verifiedOnly: input.verifiedOnly,
           coverUrl: input.coverUrl === undefined ? undefined : input.coverUrl || null,
           quota: input.quota,
           targetPool: extra > 0 ? { increment: extra } : undefined,
@@ -696,7 +698,7 @@ export class SurveysService implements OnModuleInit, OnModuleDestroy {
       where: { id },
       include: {
         questions: { orderBy: { order: 'asc' } },
-        responses: { orderBy: { createdAt: 'asc' }, include: { user: { select: { faculty: true, studyYear: true } } } },
+        responses: { orderBy: { createdAt: 'asc' }, include: { user: { select: { faculty: true, studyYear: true, cmuVerifiedAt: true } } } },
       },
     });
     if (!s) throw new NotFoundException(bi('Survey not found', 'ไม่พบแบบสอบถาม'));
@@ -729,7 +731,7 @@ export class SurveysService implements OnModuleInit, OnModuleDestroy {
     const unknown = bi('Not specified', 'ไม่ระบุ');
     for (const r of s.responses) { const f = r.user.faculty ? facultyLabel(r.user.faculty) : unknown; fac.set(f, (fac.get(f) ?? 0) + 1); }
     return {
-      id: s.id, title: s.title, responses: s.responses.length, questions,
+      id: s.id, title: s.title, responses: s.responses.length, verifiedResponses: s.responses.filter((r) => r.user.cmuVerifiedAt).length, questions,
       byFaculty: [...fac].map(([faculty, count]) => ({ faculty, count })).sort((a, b) => b.count - a.count),
     };
   }

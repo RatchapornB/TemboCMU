@@ -213,14 +213,54 @@ z.setErrorMap((issue, ctx) => {
 const email = z.string().trim().toLowerCase().email(bi('Invalid email address', 'อีเมลไม่ถูกต้อง')).max(254);
 /** ลิงก์ https เท่านั้น */
 export const httpsUrlSchema = z.string().trim().max(500).url(bi('Invalid link', 'ลิงก์ไม่ถูกต้อง')).refine((u) => u.startsWith('https://'), bi('Link must start with https://', 'ลิงก์ต้องขึ้นต้นด้วย https://'));
+/** รูปที่อัปโหลดเข้า TEMBO: เก็บในฐานข้อมูล เรียกผ่าน /api/images/:id */
+export const IMAGE_RULES = {
+  /** รูปปก: สัดส่วน 16:9 ขนาดมาตรฐาน 1600×900 */
+  COVER_WIDTH: 1600, COVER_HEIGHT: 900,
+  /** ไฟล์ที่เลือกจากเครื่องได้ไม่เกิน (ก่อนครอป) */
+  MAX_SOURCE_MB: 20,
+  /** ไฟล์ที่ส่งขึ้นเซิร์ฟเวอร์หลังครอปไม่เกิน */
+  MAX_UPLOAD_BYTES: 4 * 1024 * 1024,
+  /** อัปโหลดได้ไม่เกิน … รูป / ชั่วโมง / คน */
+  MAX_PER_HOUR: 30,
+  QUALITY: 82,
+} as const;
+export const IMAGE_PATH_RE = /^\/api\/images\/[a-z0-9]{20,40}$/;
+/** ลิงก์รูปปก: https://… หรือรูปที่อัปโหลดเข้า TEMBO (/api/images/…) */
+export const isCoverUrl = (u: string) => IMAGE_PATH_RE.test(u.trim()) || /^https:\/\/\S+\.\S+/.test(u.trim());
+export const coverUrlSchema = z.string().trim().max(500).refine((u) => isCoverUrl(u), bi('Upload an image or paste a link that starts with https://', 'อัปโหลดรูป หรือวางลิงก์ที่ขึ้นต้นด้วย https://'));
+export interface UploadedImage { id: string; url: string; width: number; height: number; size: number }
+
 const otpCode = z.string().trim().regex(/^\d{6}$/, bi('The code must be 6 digits', 'รหัส OTP ต้องเป็นตัวเลข 6 หลัก'));
 
-export const requestOtpSchema = z.object({ email });
+/**
+ * รหัสผ่าน: 8–72 ตัว มีตัวพิมพ์เล็ก ตัวพิมพ์ใหญ่ ตัวเลข และอักขระพิเศษ (ล็อกอิน = อีเมล + รหัสผ่าน + OTP ทุกครั้ง)
+ */
+export const PASSWORD_RULES = { MIN: 8, MAX: 72, MAX_FAILS: 5, LOCK_MINUTES: 15 } as const;
+export const passwordSchema = z.string()
+  .min(PASSWORD_RULES.MIN, bi(`At least ${PASSWORD_RULES.MIN} characters`, `อย่างน้อย ${PASSWORD_RULES.MIN} ตัวอักษร`))
+  .max(PASSWORD_RULES.MAX, bi(`At most ${PASSWORD_RULES.MAX} characters`, `ไม่เกิน ${PASSWORD_RULES.MAX} ตัวอักษร`))
+  .refine((v) => /[a-z]/.test(v), bi('Add a lowercase letter (a–z)', 'ต้องมีตัวพิมพ์เล็ก (a–z)'))
+  .refine((v) => /[A-Z]/.test(v), bi('Add an uppercase letter (A–Z)', 'ต้องมีตัวพิมพ์ใหญ่ (A–Z)'))
+  .refine((v) => /\d/.test(v), bi('Add a number (0–9)', 'ต้องมีตัวเลข (0–9)'))
+  .refine((v) => /[^A-Za-z0-9\s]/.test(v), bi('Add a special character such as ! @ # $ %', 'ต้องมีอักขระพิเศษ เช่น ! @ # $ %'));
+/** ขอ OTP: บัญชีที่มีรหัสผ่านต้องส่ง password มาด้วย · reset = ลืมรหัสผ่าน (ยืนยันอีเมลแล้วตั้งรหัสใหม่) */
+export const requestOtpSchema = z.object({ email, password: z.string().max(200).optional(), reset: z.boolean().optional() });
 export const verifyOtpSchema = z.object({
   email,
   code: otpCode,
   referralCode: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{6}$/).optional(),
+  /** ได้จากขั้นรหัสผ่าน (ผ่านรหัสผ่านแล้ว) — ใช้ได้ 10 นาที */
+  ticket: z.string().max(2000).optional(),
+  reset: z.boolean().optional(),
 });
+export interface RequestOtpResponse {
+  /** true = บัญชีนี้มีรหัสผ่าน ต้องกรอกรหัสผ่านก่อน (ยังไม่ได้ส่ง OTP) */
+  needsPassword: boolean;
+  otpSent: boolean;
+  ticket?: string;
+}
+export const setPasswordSchema = z.object({ password: passwordSchema, currentPassword: z.string().max(200).optional() });
 export const updateProfileSchema = z.object({
   displayName: z.string().trim().min(1).max(50),
   faculty: z.enum(FACULTIES),
@@ -256,6 +296,8 @@ export interface MeResponse {
   preferenceText: string | null;
   /** ตั้งค่าโปรไฟล์ครบ (ชื่อ คณะ ชั้นปี) */
   profileDone: boolean;
+  /** ตั้งรหัสผ่านแล้ว (บังคับทุกคน) */
+  hasPassword: boolean;
   bio: string | null;
   major: string | null;
   skills: string[];
@@ -513,13 +555,15 @@ export const createSurveySchema = z.object({
   estMinutes: z.number().int().refine((m) => EST_MINUTES.some((e) => e.value === m), bi('Choose a completion time from the list', 'เลือกเวลาทำจากรายการ')).optional(),
   eligibleFaculties: z.array(z.enum(FACULTIES)).max(FACULTIES.length).default([]),
   eligibleYears: z.array(z.number().int().min(1).max(8)).max(8).default([]),
+  /** true = เฉพาะนักศึกษา มช. ที่ยืนยันตัวตนแล้วตอบได้ */
+  verifiedOnly: z.boolean().default(false),
   rewardMode: z.enum(REWARD_MODES).default('EQUAL'),
   /** DRAW: รางวัลอันดับ 1, 2, 3, … */
   prizes: z.array(z.number().int().min(1).max(DRAW_RULES.MAX_PRIZE)).max(DRAW_RULES.MAX_PRIZES, bi(`Up to ${DRAW_RULES.MAX_PRIZES} prizes`, `ไม่เกิน ${DRAW_RULES.MAX_PRIZES} รางวัล`)).default([]),
   /** EXTERNAL: วิธีตรวจการส่ง */
   externalVerify: z.enum(EXTERNAL_VERIFY).default('CODE'),
   /** รูปปก (ลิงก์ https) — ไม่บังคับ */
-  coverUrl: z.union([httpsUrlSchema, z.literal('').transform(() => undefined)]).optional(),
+  coverUrl: z.union([coverUrlSchema, z.literal('').transform(() => undefined)]).optional(),
 }).superRefine((v, ctx) => {
   if (v.mode === 'EXTERNAL' && v.externalVerify === 'SCRIPT' && v.externalUrl && !isGoogleFormUrl(v.externalUrl)) {
     ctx.addIssue({ code: 'custom', path: ['externalUrl'], message: bi('Please enter your Google Form link', 'กรุณากรอกลิงก์ Google Form ของคุณ') });
@@ -584,9 +628,10 @@ export const updateSurveySchema = z.object({
   closesAt: z.coerce.date().optional(),
   eligibleFaculties: z.array(z.enum(FACULTIES)).max(FACULTIES.length).optional(),
   eligibleYears: z.array(z.number().int().min(1).max(8)).max(8).optional(),
+  verifiedOnly: z.boolean().optional(),
   quota: coin(SURVEY_RULES.MAX_QUOTA).optional(),
   /** '' = ลบรูปปก */
-  coverUrl: z.union([httpsUrlSchema, z.literal('')]).optional(),
+  coverUrl: z.union([coverUrlSchema, z.literal('')]).optional(),
 });
 export type UpdateSurveyInput = z.infer<typeof updateSurveySchema>;
 
@@ -625,6 +670,10 @@ export interface SurveySummary {
   tags: string[];
   ownerName: string | null;
   ownerFaculty: string | null;
+  /** ผู้โพสต์ยืนยันตัวตน มช. แล้ว (ป้ายติ๊กฟ้า) */
+  ownerVerified: boolean;
+  /** ตอบได้เฉพาะคนที่ยืนยัน มช. */
+  verifiedOnly: boolean;
   questionCount: number;
   rewardPerResponse: number;
   quota: number;
@@ -701,6 +750,8 @@ export interface SurveyResults {
   id: string;
   title: string;
   responses: number;
+  /** ผู้ตอบที่ยืนยันตัวตน มช. แล้ว */
+  verifiedResponses: number;
   questions: QuestionResult[];
   byFaculty: { faculty: string; count: number }[];
 }
@@ -742,7 +793,7 @@ export const createEventSchema = z.object({
   hostName: z.string().trim().min(2, bi('Enter the organizer name', 'กรอกชื่อผู้จัด')).max(80),
   category: z.enum(EVENT_CATEGORIES),
   tags: z.array(z.enum(INTERESTS)).max(EVENT_RULES.MAX_TAGS, bi(`Choose up to ${EVENT_RULES.MAX_TAGS} tags`, `เลือกได้ไม่เกิน ${EVENT_RULES.MAX_TAGS} แท็ก`)).default([]),
-  coverUrl: optionalUrl,
+  coverUrl: z.union([coverUrlSchema, z.literal('').transform(() => undefined)]).optional(),
   location: z.string().trim().min(2, bi('Enter the location', 'กรอกสถานที่')).max(200),
   startsAt: z.coerce.date(),
   endsAt: z.coerce.date(),
@@ -787,7 +838,7 @@ export const updateEventSchema = z.object({
   category: z.enum(EVENT_CATEGORIES).optional(),
   tags: z.array(z.enum(INTERESTS)).max(EVENT_RULES.MAX_TAGS, bi(`Choose up to ${EVENT_RULES.MAX_TAGS} tags`, `เลือกได้ไม่เกิน ${EVENT_RULES.MAX_TAGS} แท็ก`)).optional(),
   /** '' = ลบ */
-  coverUrl: z.union([httpsUrlSchema, z.literal('')]).optional(),
+  coverUrl: z.union([coverUrlSchema, z.literal('')]).optional(),
   location: z.string().trim().min(2, bi('Enter the location', 'กรอกสถานที่')).max(200).optional(),
   startsAt: z.coerce.date().optional(),
   endsAt: z.coerce.date().optional(),
@@ -938,7 +989,7 @@ export function scoreFeedItem(item: { kind: 'survey'; survey: SurveySummary } | 
 
 export type TxType = 'SIGNUP_BONUS' | 'ADMIN_ADJUST' | 'POST_FEE' | 'ESCROW_FUND' | 'SUBSIDY' | 'SURVEY_REWARD' | 'ESCROW_REFUND' | 'EVENT_REWARD'
   | 'REWARD_REDEEM' | 'REWARD_REFUND' | 'QUEST_REWARD' | 'TUTOR_DEPOSIT' | 'TUTOR_REFUND' | 'TUTOR_FORFEIT' | 'REVIEW_REWARD'
-  | 'TUTOR_PAYOUT' | 'PLATFORM_FEE';
+  | 'TUTOR_PAYOUT' | 'PLATFORM_FEE' | 'COIN_PURCHASE';
 export const TX_LABEL: Record<TxType, string> = {
   SIGNUP_BONUS: bi('Sign-up bonus', 'โบนัสสมัครสมาชิก'), ADMIN_ADJUST: bi('Admin adjustment', 'ปรับยอดโดยแอดมิน'),
   POST_FEE: bi('Posting fee', 'ค่าโพสต์'), ESCROW_FUND: bi('Reward funding', 'ลงเหรียญรางวัล'), SUBSIDY: bi('TEMBO support', 'เงินสนับสนุนจาก TEMBO'),
@@ -949,6 +1000,7 @@ export const TX_LABEL: Record<TxType, string> = {
   TUTOR_DEPOSIT: bi('Tutor booking payment', 'ชำระค่าเรียนติวเตอร์'), TUTOR_REFUND: bi('Tutor booking refund', 'คืนค่าเรียนติวเตอร์'),
   TUTOR_FORFEIT: bi('Tutor deposit forfeited', 'มัดจำติวเตอร์ถูกริบ'), REVIEW_REWARD: bi('Review reward', 'รางวัลเขียนรีวิว'),
   TUTOR_PAYOUT: bi('Tutoring income', 'รายได้จากการสอน'), PLATFORM_FEE: bi('Platform fee', 'ค่าธรรมเนียมแพลตฟอร์ม'),
+  COIN_PURCHASE: bi('Coin top-up', 'เติมเหรียญ'),
 };
 export interface WalletEntry { id: string; delta: number; type: TxType; memo: string | null; createdAt: string }
 export interface WalletResponse { balance: number; earned: number; spent: number; entries: WalletEntry[]; nextBefore: string | null }
@@ -961,7 +1013,7 @@ export type NotificationType = 'EVENT_APPROVED' | 'EVENT_REJECTED' | 'EVENT_CANC
   | 'EVENT_REGISTERED' | 'EVENT_REMINDER' | 'EVENT_UPDATED'
   | 'QUEST_COMPLETED' | 'CHAT_REQUEST' | 'CHAT_ACCEPTED' | 'CHAT_MESSAGE'
   | 'TUTOR_BOOKED' | 'TUTOR_CANCELLED' | 'TUTOR_REMINDER' | 'TUTOR_ENDED' | 'TUTOR_SETTLED' | 'TUTOR_REVIEWED'
-  | 'FRIEND_REQUEST' | 'FRIEND_ACCEPTED';
+  | 'FRIEND_REQUEST' | 'FRIEND_ACCEPTED' | 'TOPUP_REQUESTED' | 'TOPUP_APPROVED' | 'TOPUP_REJECTED';
 export interface NotificationItem { id: string; type: NotificationType; title: string; body: string; link: string | null; read: boolean; createdAt: string }
 export interface NotificationList { items: NotificationItem[]; unread: number; nextBefore: string | null }
 
@@ -969,8 +1021,6 @@ export interface NotificationList { items: NotificationItem[]; unread: number; n
 // Coin ได้จากกิจกรรมในแอปเท่านั้น แลกเป็นของรางวัลได้ แต่เติมเงินซื้อ Coin หรือแลกกลับเป็นเงินไม่ได้
 
 export const REWARD_RULES = {
-  /** ต้องยืนยันอีเมล @cmu.ac.th ก่อนแลก (กันบัญชีปลอมมาฟาร์ม Coin) */
-  REQUIRE_CMU: true,
   MAX_COST: 100_000,
   MAX_STOCK: 10_000,
   MAX_PER_USER: 100,
@@ -984,10 +1034,12 @@ const rewardFields = {
   cost: z.coerce.number().int().min(1, bi('Price must be at least 1 Coin', 'ราคาอย่างน้อย 1 เหรียญ')).max(REWARD_RULES.MAX_COST),
   stock: z.coerce.number().int().min(0, bi('Stock cannot be negative', 'จำนวนต้องไม่ติดลบ')).max(REWARD_RULES.MAX_STOCK),
   perUserLimit: z.coerce.number().int().min(1).max(REWARD_RULES.MAX_PER_USER),
+  /** true = แลกได้เฉพาะผู้ที่ยืนยันอีเมล @cmu.ac.th แล้ว */
+  verifiedOnly: z.boolean(),
   active: z.boolean(),
 };
 export const rewardSchema = z.object({
-  ...rewardFields, perUserLimit: rewardFields.perUserLimit.default(1), active: rewardFields.active.default(true),
+  ...rewardFields, perUserLimit: rewardFields.perUserLimit.default(1), verifiedOnly: rewardFields.verifiedOnly.default(true), active: rewardFields.active.default(true),
 });
 export type RewardInput = z.input<typeof rewardSchema>;
 /** แก้ไข: ส่งเฉพาะช่องที่เปลี่ยน (ไม่มีค่า default เพื่อไม่ให้ทับค่าเดิม) */
@@ -1006,6 +1058,8 @@ export const REDEMPTION_STATUS_LABEL: Record<RedemptionStatus, string> = { PENDI
 export interface RewardItem {
   id: string; title: string; description: string; imageUrl: string | null; cost: number; stock: number;
   perUserLimit: number; active: boolean;
+  /** แลกได้เฉพาะผู้ยืนยัน มช. */
+  verifiedOnly: boolean;
   /** จำนวนครั้งที่ผู้ใช้คนนี้แลกไปแล้ว (ไม่นับที่ยกเลิก) */
   redeemedByMe: number;
 }
@@ -1245,7 +1299,7 @@ const tutorFields = {
   mode: z.enum(TUTOR_MODES),
   place: z.string().trim().max(150).optional().default(''),
   tags: z.array(z.string().trim().min(1).max(24)).max(TUTOR_RULES.MAX_TAGS).default([]),
-  coverUrl: z.string().trim().max(500).refine((u) => u === '' || /^https:\/\/\S+$/.test(u), bi('The image link must start with https://', 'ลิงก์รูปต้องขึ้นต้นด้วย https://')).optional().default(''),
+  coverUrl: z.string().trim().max(500).refine((u) => u === '' || isCoverUrl(u), bi('Upload an image or paste a link that starts with https://', 'อัปโหลดรูป หรือวางลิงก์ที่ขึ้นต้นด้วย https://')).optional().default(''),
   durations: z.array(z.number().int().refine((n) => TUTOR_RULES.DURATIONS.includes(n))).min(1, bi('Pick at least one lesson length', 'เลือกความยาวคาบอย่างน้อย 1 แบบ')).default([60]),
   availability: availabilitySchema.min(1, bi('Add at least one available time', 'เพิ่มเวลาว่างอย่างน้อย 1 ช่วง')),
 };
@@ -1459,13 +1513,12 @@ export interface TodoItem {
 export interface TodoResponse { items: TodoItem[]; pending: number }
 
 // ───────── สนใจลงโฆษณา → ส่งข้อความหาแอดมิน ─────────
-export const AD_PLACEMENTS = ['TOP_BANNER', 'SIDEBAR', 'IN_FEED', 'FEATURED', 'NOT_SURE'] as const;
+/** ตำแหน่งที่ผู้ลงโฆษณาเลือกได้ (การปักหมุดโพสต์ไว้บนสุดเป็นของแอดมินเท่านั้น) */
+export const AD_PLACEMENTS = ['TOP_BANNER', 'SIDEBAR', 'NOT_SURE'] as const;
 export type AdPlacement = (typeof AD_PLACEMENTS)[number];
 export const AD_PLACEMENT_LABEL: Record<AdPlacement, string> = {
   TOP_BANNER: bi('Top banner (full width)', 'แบนเนอร์บนสุด (เต็มความกว้าง)'),
-  SIDEBAR: bi('Side box 300 × 250', 'กล่องด้านข้าง 300 × 250'),
-  IN_FEED: bi('Card inside the feed', 'การ์ดแทรกในฟีด'),
-  FEATURED: bi('Pin my post on top', 'ปักหมุดโพสต์ของฉันไว้บนสุด'),
+  SIDEBAR: bi('Side box 300 × 250 (stays on screen)', 'กล่องด้านข้าง 300 × 250 (แสดงค้างขณะเลื่อน)'),
   NOT_SURE: bi('Not sure yet', 'ยังไม่แน่ใจ ขอคำแนะนำ'),
 };
 export const adInquirySchema = z.object({
@@ -1474,3 +1527,45 @@ export const adInquirySchema = z.object({
   note: z.string().trim().max(500).optional().default(''),
 });
 export type AdInquiryInput = z.input<typeof adInquirySchema>;
+
+// ───────────────────────── เติมเหรียญ (โอนเงิน + แนบสลิป → แอดมินอนุมัติ) ─────────────────────────
+
+export const TOPUP_RULES = {
+  /** 10 เหรียญ = 1 บาท */
+  COINS_PER_BAHT: 10,
+  PACKS: [50, 200, 500, 1000],
+  MIN_COINS: 10,
+  MAX_COINS: 100_000,
+  /** คำขอที่รอตรวจได้พร้อมกันไม่เกิน */
+  MAX_PENDING: 3,
+  /** วันเวลาที่โอนย้อนหลังได้ไม่เกิน … วัน */
+  MAX_PAID_DAYS_AGO: 7,
+} as const;
+export const coinsToBaht = (coins: number) => coins / TOPUP_RULES.COINS_PER_BAHT;
+export const topupCoinsSchema = z.number({ invalid_type_error: bi('Enter the number of Coin', 'กรอกจำนวนเหรียญ') }).int(bi('Whole numbers only', 'ต้องเป็นจำนวนเต็ม'))
+  .min(TOPUP_RULES.MIN_COINS, bi(`At least ${TOPUP_RULES.MIN_COINS} Coin`, `อย่างน้อย ${TOPUP_RULES.MIN_COINS} เหรียญ`))
+  .max(TOPUP_RULES.MAX_COINS, bi(`Up to ${TOPUP_RULES.MAX_COINS.toLocaleString()} Coin per request`, `ไม่เกิน ${TOPUP_RULES.MAX_COINS.toLocaleString()} เหรียญต่อครั้ง`))
+  .refine((n) => n % TOPUP_RULES.COINS_PER_BAHT === 0, bi('The amount must be divisible by 10', 'จำนวนเหรียญต้องหาร 10 ลงตัว'));
+export const createTopupSchema = z.object({
+  coins: topupCoinsSchema,
+  paidAt: z.coerce.date({ invalid_type_error: bi('Enter the transfer date and time', 'กรอกวันเวลาที่โอน') }),
+  slipImageId: z.string().trim().regex(/^[a-z0-9]{20,40}$/, bi('Attach your transfer slip', 'แนบสลิปการโอนเงิน')),
+});
+export type CreateTopupInput = z.infer<typeof createTopupSchema>;
+export const reviewTopupSchema = z.object({
+  approve: z.boolean(),
+  /** อนุมัติ: เหรียญที่เติมให้จริง (ไม่ใส่ = ตามที่ขอ) */
+  creditedCoins: z.number().int().min(1).max(TOPUP_RULES.MAX_COINS).optional(),
+  /** ปฏิเสธ: เหตุผล (ผู้ใช้เห็น) */
+  note: z.string().trim().max(300).optional(),
+});
+export type ReviewTopupInput = z.infer<typeof reviewTopupSchema>;
+export type TopupStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+export interface TopupItem {
+  id: string; coins: number; amountBaht: number; paidAt: string; slipUrl: string; status: TopupStatus;
+  creditedCoins: number | null; note: string | null; reviewedAt: string | null; createdAt: string;
+}
+export interface AdminTopupItem extends TopupItem { user: { id: string; name: string | null; email: string; verified: boolean } ; reviewer: string | null }
+
+/** งานค้างของแอดมิน (ป้ายตัวเลขในเมนูหน้าแอดมิน) */
+export interface AdminSummary { topups: number; events: number; support: number; redemptions: number; disputes: number; reports: number }

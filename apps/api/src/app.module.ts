@@ -3,6 +3,9 @@ import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { LangExceptionFilter, LangInterceptor } from './common/i18n';
 import { JwtModule } from '@nestjs/jwt';
 import { ThrottlerModule } from '@nestjs/throttler';
+import { ImagesController, ImagesService } from './images/images';
+import { AdminSummaryController } from './admin-summary';
+import { AdminTopupsController, TopupsController, TopupsService } from './topups/topups';
 import { ClientThrottlerGuard } from './common/throttler';
 import { AuthController } from './auth/auth.controller';
 import { AuthService } from './auth/auth.service';
@@ -45,12 +48,12 @@ class HealthController {
     JwtModule.registerAsync({ global: true, useFactory: () => ({ secret: config.jwtSecret }) }),
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 120 }]),
   ],
-  controllers: [HealthController, AuthController, UsersController, SurveysController, AdminController, EventsController, AdminEventsController, FeedController, NotificationsController, RewardsController, AdminRewardsController, AdminCoinsController, FormHookController, DraftsController, EventDraftsController, TutorDraftsController, QuestsController, ChatController, AdminReportsController, TutorsController, BookingsController, AdminTutorController, SocietyController, OfficialPostersController, PolicyController, AdminPolicyController, AdsController, AdminAdsController, TodoController],
+  controllers: [HealthController, AuthController, UsersController, SurveysController, AdminController, EventsController, AdminEventsController, FeedController, NotificationsController, RewardsController, AdminRewardsController, AdminCoinsController, FormHookController, DraftsController, EventDraftsController, TutorDraftsController, QuestsController, ChatController, AdminReportsController, TutorsController, BookingsController, AdminTutorController, SocietyController, OfficialPostersController, PolicyController, AdminPolicyController, AdsController, AdminAdsController, TodoController, ImagesController, TopupsController, AdminTopupsController, AdminSummaryController],
   providers: [
     { provide: APP_GUARD, useClass: ClientThrottlerGuard },
     { provide: APP_INTERCEPTOR, useClass: LangInterceptor },
     { provide: APP_FILTER, useClass: LangExceptionFilter },
-    AuthGuard, RolesGuard, AuthService, OtpService, UsersService, LedgerService, MailService, SurveysService, EventsService, FeedService, NotificationsService, RewardsService, AdminCoinsService, DraftsService, QuestsService, ChatService, TutorsService, SocietyService, PolicyService, AdsService, TodoService,
+    AuthGuard, RolesGuard, AuthService, OtpService, UsersService, LedgerService, MailService, SurveysService, EventsService, FeedService, NotificationsService, RewardsService, AdminCoinsService, DraftsService, QuestsService, ChatService, TutorsService, SocietyService, PolicyService, AdsService, TodoService, ImagesService, TopupsService,
   ],
 })
 export class AppModule {}

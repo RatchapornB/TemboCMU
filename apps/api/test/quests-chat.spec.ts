@@ -81,7 +81,10 @@ describe('ภารกิจ + แชท', () => {
     const b = await makeUser(app, { name: 'Bob' });
     const c = await makeUser(app, { name: 'Carol' });
     const unverified = await makeUser(app, { cmu: false });
-    await unverified.agent.post('/chat/requests').send({ userId: a.user.id }).expect(403);
+    // คนที่ยังไม่ยืนยัน มช. ก็ขอแชทได้ (แค่ไม่มีป้ายติ๊กฟ้า)
+    const target = await makeUser(app, { name: 'Dan' });
+    expect((await unverified.agent.post('/chat/requests').send({ userId: target.user.id }).expect(200)).body.other).toMatchObject({ name: 'Dan', verified: true });
+    expect((await target.agent.get('/chat').expect(200)).body[0].other.verified).toBe(false);
     await a.agent.post('/chat/requests').send({ userId: a.user.id }).expect(400);
 
     expect((await a.agent.get('/chat/users?q=bo').expect(200)).body.map((x: { name: string }) => x.name)).toEqual(['Bob']);
@@ -107,9 +110,10 @@ describe('ภารกิจ + แชท', () => {
     await a.agent.post(`/chat/${conv.id}/messages`).send({ body: 'ช่วยตอบหน่อย', share: { type: 'SURVEY', id: s.id }, clientId: 'client-0005' }).expect(200);
 
     expect((await b.agent.get('/chat/unread').expect(200)).body).toEqual({ unread: 3, requests: 0 });
-    // แจ้งเตือนข้อความใหม่ 1 รายการต่อห้อง
-    const nb = (await b.agent.get('/notifications').expect(200)).body.items.filter((i: { type: string }) => i.type === 'CHAT_MESSAGE');
-    expect(nb).toHaveLength(1);
+    // แจ้งเตือนแชทขึ้นที่ไอคอนแชทเท่านั้น ไม่ขึ้นที่กระดิ่ง
+    const bell = (await b.agent.get('/notifications').expect(200)).body;
+    expect(bell.items.filter((i: { type: string }) => i.type.startsWith('CHAT_'))).toHaveLength(0);
+    expect(bell.unread).toBe(0);
     const d = (await b.agent.get(`/chat/${conv.id}`).expect(200)).body;
     expect(d.messages.map((m: { body: string }) => m.body)).toEqual(['สวัสดี Bob', 'อีกข้อความ', 'ช่วยตอบหน่อย']);
     expect(d.messages[2].share).toMatchObject({ type: 'SURVEY', id: s.id, title: 'แบบสอบถาม' });

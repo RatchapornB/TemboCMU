@@ -1,6 +1,7 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { MeResponse, preferencesSchema, topicOf, UpdateProfileInput, WalletResponse, bi } from '@tembo/shared';
 import type { z } from 'zod';
+import { Prisma } from '@tembo/db';
 import { OtpService } from '../auth/otp.service';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -27,6 +28,7 @@ export class UsersService {
       interestTopics: u.interestTopics,
       preferenceText: u.preferenceText,
       profileDone: !!(u.displayName && u.faculty && u.studyYear),
+      hasPassword: !!u.passwordHash,
       bio: u.bio,
       major: u.major,
       skills: u.skills,
@@ -78,7 +80,8 @@ export class UsersService {
     const cmuEmail = await this.otp.consume('VERIFY_CMU', code, { userId });
     try {
       await this.prisma.user.update({ where: { id: userId }, data: { cmuEmail, cmuVerifiedAt: new Date() } });
-    } catch {
+    } catch (e) {
+      if (!(e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002')) throw e;
       throw new ConflictException(bi('This CMU email is already used by another account', 'อีเมล CMU นี้ถูกใช้กับบัญชีอื่นแล้ว'));
     }
     return this.me(userId);

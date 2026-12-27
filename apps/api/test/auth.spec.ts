@@ -74,6 +74,8 @@ describe('Auth & profile', () => {
     const v = await agent.post('/me/cmu-email/verify').send({ code }).expect(200);
     expect(v.body.cmuVerified).toBe(true);
     expect(v.body.cmuEmail).toBe('student_a@cmu.ac.th');
+    expect(v.body.balance).toBe(100); // โบนัสสมัคร (ยืนยัน มช. ไม่ได้เพิ่ม)
+    expect(await prisma.ledgerTx.count({ where: { type: 'SIGNUP_BONUS' } })).toBe(1);
 
     const { agent: other } = await login(app, prisma, mail, 'b@gmail.com');
     await other.post('/me/cmu-email/request').send({ cmuEmail: 'student_a@cmu.ac.th' }).expect(409);

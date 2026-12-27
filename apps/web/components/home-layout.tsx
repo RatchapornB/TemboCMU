@@ -1,5 +1,5 @@
 'use client';
-import { createContext, FormEvent, ReactNode, useContext, useEffect, useState } from 'react';
+import { createContext, FormEvent, ReactNode, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -11,8 +11,9 @@ import {
 } from '@tembo/shared';
 import { api, post } from '@/lib/api';
 import { useMe } from '@/components/shell';
+import { useAds } from '@/components/ads';
 import { useChatPopup } from '@/components/chat/popup';
-import { cx, ErrorText } from '@/components/ui';
+import { cx, ErrorText, VerifiedBadge } from '@/components/ui';
 import { CoinWord, useT } from '@/lib/i18n';
 
 /**
@@ -22,7 +23,9 @@ import { CoinWord, useT } from '@/lib/i18n';
  */
 const InquiryCtx = createContext<(p: AdPlacement) => void>(() => undefined);
 
-export function HomeLayout({ ads, children }: { ads: ActiveAds | null; children: ReactNode }) {
+export function HomeLayout({ ads: given, children }: { ads?: ActiveAds | null; children: ReactNode }) {
+  const own = useAds();
+  const ads = given === undefined ? own : given;
   const [inquiry, setInquiry] = useState<AdPlacement | null>(null);
   const quests = useQuests();
   const todo = useTodo();
@@ -31,8 +34,9 @@ export function HomeLayout({ ads, children }: { ads: ActiveAds | null; children:
     <div className="space-y-5 pb-20 md:pb-4">
       <TopAd ads={ads} onInquiry={setInquiry} />
       <div className="grid items-start gap-5 md:grid-cols-[minmax(0,1fr)_256px] xl:grid-cols-[300px_minmax(0,680px)_300px] xl:justify-center">
-        <aside className="hidden space-y-4 xl:sticky xl:top-[88px] xl:block">
-          <SideAd onInquiry={setInquiry} />
+        {/* กล่องโฆษณาค้างอยู่ตลอดเวลาเลื่อน ส่วนภารกิจเลื่อนผ่านไปตามปกติ */}
+        <aside className="hidden h-full flex-col gap-4 self-stretch xl:flex">
+          <div className="sticky top-[88px] z-10"><SideAd onInquiry={setInquiry} /></div>
           <QuestHero q={quests} />
           <QuestCategories q={quests} />
         </aside>
@@ -43,10 +47,12 @@ export function HomeLayout({ ads, children }: { ads: ActiveAds | null; children:
           </div>
           {children}
         </section>
-        <aside className="hidden space-y-4 md:block xl:sticky xl:top-[88px]">
+        <aside className="hidden h-full flex-col gap-4 self-stretch md:flex">
           <div className="xl:hidden"><QuestHero q={quests} /></div>
           <TodoCard todo={todo} />
           <ChatPanel />
+          {/* แท็บเล็ต: กล่องโฆษณาอยู่คอลัมน์ขวา ค้างไว้ตลอดเวลาเลื่อน */}
+          <div className="sticky top-[88px] z-10 xl:hidden"><SideAd onInquiry={setInquiry} /></div>
         </aside>
       </div>
       <ChatDock />
@@ -56,11 +62,7 @@ export function HomeLayout({ ads, children }: { ads: ActiveAds | null; children:
   );
 }
 
-/** การ์ดโฆษณาแทรกในฟีด (จอเล็ก/แท็บเล็ต — เดสก์ท็อปอยู่คอลัมน์ซ้าย) */
-export function InFeedAd() {
-  const open = useContext(InquiryCtx);
-  return <SideAd onInquiry={open} className="xl:hidden" />;
-}
+
 
 function useQuests() {
   const [q, setQ] = useState<QuestOverview | null>(null);
@@ -105,14 +107,14 @@ function TopAd({ ads, onInquiry }: { ads: ActiveAds | null; onInquiry: (p: AdPla
   );
 }
 
-/** กล่องโฆษณา 300 × 250 (คอลัมน์ซ้าย / แทรกในฟีดบนจอเล็ก) */
-export function SideAd({ onInquiry, className }: { onInquiry: (p: AdPlacement) => void; className?: string }) {
+/** กล่องโฆษณา 300 × 250 (เดสก์ท็อป: คอลัมน์ซ้าย · แท็บเล็ต: คอลัมน์ขวา) */
+export function SideAd({ onInquiry }: { onInquiry: (p: AdPlacement) => void }) {
   const { t } = useT();
-  const placement: AdPlacement = className ? 'IN_FEED' : 'SIDEBAR';
+  const placement: AdPlacement = 'SIDEBAR';
   return (
-    <div className={cx(card, 'p-3', className)}>
+    <div className={cx(card, 'p-3')}>
       <span className="rounded-full bg-lavender-soft px-2 py-0.5 text-[10px] font-bold text-muted-foreground">{t('Ad space', 'พื้นที่โฆษณา')}</span>
-      <div className={cx('mt-2 flex flex-col', className ? 'h-[170px]' : 'aspect-[300/170]', ' items-center justify-center gap-1 rounded-2xl bg-gradient-to-br from-[#d9d0ff] to-[#ffe3a6] text-indigo')}>
+      <div className="mt-2 flex aspect-[300/170] flex-col items-center justify-center gap-1 rounded-2xl bg-gradient-to-br from-[#d9d0ff] to-[#ffe3a6] text-indigo">
         <Megaphone className="size-8" />
         <span className="text-sm font-extrabold">{t('Your ad here · 300 × 250', 'โฆษณาของคุณ · 300 × 250')}</span>
       </div>
@@ -304,7 +306,7 @@ function ChatPanel() {
         <Link key={c.id} href={`/chat/${c.id}`} onClick={(e) => { if (window.matchMedia('(min-width: 768px)').matches) { e.preventDefault(); popup.open(c.id); } }} className={cx(card, 'flex items-center gap-3 p-3 hover:ring-2 hover:ring-primary/20')}>
           <span className={cx('flex size-11 shrink-0 items-center justify-center rounded-full text-base font-extrabold', AV[i % 3])}>{c.other.name.slice(0, 1).toUpperCase()}</span>
           <span className="min-w-0 flex-1 leading-tight">
-            <span className="flex items-center justify-between gap-2"><b className="truncate text-sm">{c.other.name}</b><span className="shrink-0 text-[10px] text-muted-foreground">{ago(c.lastMessageAt, lang)}</span></span>
+            <span className="flex items-center justify-between gap-2"><b className="flex min-w-0 items-center gap-1 text-sm"><span className="truncate">{c.other.name}</span>{c.other.verified && <VerifiedBadge size={13} />}</b><span className="shrink-0 text-[10px] text-muted-foreground">{ago(c.lastMessageAt, lang)}</span></span>
             <span className="flex items-center justify-between gap-2">
               <span className="truncate text-xs text-muted-foreground">{c.incoming ? t('Wants to chat with you', 'ส่งคำขอแชทมา') : c.last ? `${c.last.mine ? t('You: ', 'คุณ: ') : ''}${c.last.body || t('Shared an activity', 'แชร์กิจกรรม')}` : ''}</span>
               {c.unread > 0 && <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-white">{c.unread}</span>}
@@ -344,7 +346,7 @@ export function VerifyNotice() {
   return (
     <div className="flex items-center gap-2.5 rounded-2xl bg-[#fde3e3] px-4 py-3 text-xs text-indigo">
       <ShieldAlert className="size-5 shrink-0 text-destructive" />
-      <span><b className="text-destructive">{t('Verify your @cmu.ac.th email', 'ยืนยันอีเมล @cmu.ac.th')}</b> {t('to unlock exclusive benefits.', 'เพื่อปลดล็อกสิทธิพิเศษ')} <Link href="/me#cmu" className="font-bold underline">{t('Verify now', 'ยืนยันเลย')}</Link></span>
+      <span><b className="text-destructive">{t('Verify your @cmu.ac.th email', 'ยืนยันอีเมล @cmu.ac.th')}</b> {t('to get the blue badge and redeem CMU-only rewards.', 'เพื่อรับติ๊กฟ้า และแลกของรางวัลเฉพาะ มช.')} <Link href="/me#cmu" className="font-bold underline">{t('Verify now', 'ยืนยันเลย')}</Link></span>
     </div>
   );
 }

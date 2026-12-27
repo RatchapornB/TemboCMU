@@ -31,6 +31,8 @@ enum WalletKind {
 
 enum TxType {
   SIGNUP_BONUS
+  /// ซื้อเหรียญด้วยการโอนเงิน (แอดมินตรวจสลิปแล้วอนุมัติ)
+  COIN_PURCHASE
   ADMIN_ADJUST
   POST_FEE
   ESCROW_FUND
@@ -112,6 +114,9 @@ enum RegistrationStatus {
 
 enum NotificationType {
   EVENT_APPROVED
+  TOPUP_REQUESTED
+  TOPUP_APPROVED
+  TOPUP_REJECTED
   EVENT_REJECTED
   EVENT_CANCELLED
   WAITLIST_PROMOTED
@@ -170,6 +175,15 @@ model User {
   interestTopics String[]  @default([])
   /// "บอกเราเกี่ยวกับความชอบของคุณ" (ใช้จัดฟีด)
   preferenceText String?
+  /// รหัสผ่าน (scrypt) — ล็อกอินต้องใช้รหัสผ่าน + OTP ทุกครั้ง
+  passwordHash  String?
+  passwordSetAt DateTime?
+  /// กันเดารหัสผ่าน: ผิดติดกัน 5 ครั้ง ล็อก 15 นาที
+  passwordFails Int       @default(0)
+  passwordLockedUntil DateTime?
+  images        Image[]
+  topups        CoinTopup[] @relation("TopupUser")
+  topupsReviewed CoinTopup[] @relation("TopupReviewer")
   role          SystemRole @default(MEMBER)
   /// โค้ดชวนเพื่อน 6 หลัก
   referralCode  String     @unique
@@ -315,6 +329,8 @@ model Survey {
   /// ว่าง = ทุกคณะ / ทุกชั้นปี
   eligibleFaculties  String[]         @default([])
   eligibleYears      Int[]            @default([])
+  /// true = ตอบได้เฉพาะผู้ที่ยืนยันอีเมล @cmu.ac.th แล้ว (false = ทุกคนตอบได้ แต่ได้เหรียญเฉพาะคนที่ยืนยัน)
+  verifiedOnly       Boolean          @default(false)
   rewardMode         SurveyRewardMode @default(EQUAL)
   /// DRAW: รางวัลอันดับ 1, 2, 3, … (Coin)
   prizes             Int[]            @default([])
@@ -576,6 +592,8 @@ model Reward {
   stock        Int
   /// แลกได้สูงสุดกี่ครั้งต่อคน (ไม่นับที่ยกเลิก)
   perUserLimit Int                @default(1)
+  /// true = แลกได้เฉพาะผู้ที่ยืนยันอีเมล @cmu.ac.th แล้ว
+  verifiedOnly Boolean            @default(true)
   active       Boolean            @default(true)
   createdAt    DateTime           @default(now())
   updatedAt    DateTime           @updatedAt
@@ -907,4 +925,56 @@ model Ad {
   createdAt   DateTime @default(now())
 
   @@index([kind, active, startsAt, endsAt])
+}
+
+/// รูปที่ผู้ใช้อัปโหลด (รูปปกแบบสอบถาม/กิจกรรม/ติวเตอร์) — ครอปที่เบราว์เซอร์ แล้วเซิร์ฟเวอร์แปลงเป็น WebP ขนาดมาตรฐาน + ลบ EXIF
+/// เก็บใน Postgres เพราะดิสก์ของ Render ฟรีถูกล้างทุกครั้งที่ deploy — ใช้ผ่าน /api/images/:id
+model Image {
+  id        String   @id @default(cuid())
+  ownerId   String
+  owner     User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  /// COVER = รูปปก (สาธารณะ) · SLIP = สลิปโอนเงิน (เปิดได้เฉพาะเจ้าของและแอดมิน)
+  kind      ImageKind @default(COVER)
+  mime      String
+  width     Int
+  height    Int
+  size      Int
+  data      Bytes
+  createdAt DateTime @default(now())
+
+  @@index([ownerId, createdAt])
+}
+
+enum ImageKind {
+  COVER
+  SLIP
+}
+
+enum TopupStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+/// คำขอเติมเหรียญ: ผู้ใช้สแกน QR โอนเงิน แล้วแนบสลิป + วันเวลาที่โอน → แอดมินตรวจและอนุมัติ (ใส่จำนวนเหรียญที่ได้จริง)
+model CoinTopup {
+  id           String      @id @default(cuid())
+  userId       String
+  user         User        @relation("TopupUser", fields: [userId], references: [id], onDelete: Cascade)
+  /// เหรียญที่ขอ (หาร 10 ลงตัว) และยอดเงินที่ต้องโอน (บาท)
+  coins        Int
+  amountBaht   Int
+  paidAt       DateTime
+  slipImageId  String
+  status       TopupStatus @default(PENDING)
+  /// เหรียญที่แอดมินเติมให้จริง (ปกติเท่ากับ coins)
+  creditedCoins Int?
+  note         String?
+  reviewedById String?
+  reviewedBy   User?       @relation("TopupReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt   DateTime?
+  createdAt    DateTime    @default(now())
+
+  @@index([status, createdAt])
+  @@index([userId, createdAt])
 }

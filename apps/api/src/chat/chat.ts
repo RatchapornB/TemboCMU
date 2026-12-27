@@ -58,7 +58,10 @@ export class ChatService {
     const blocks = await this.prisma.userBlock.findMany({ where: { OR: [{ blockerId: me }, { blockedId: me }] } });
     const hide = [me, ...blocks.map((b) => (b.blockerId === me ? b.blockedId : b.blockerId))];
     const rows = await this.prisma.user.findMany({
-      where: { id: { notIn: hide }, displayName: { contains: term, mode: 'insensitive' } },
+      where: {
+        id: { notIn: hide }, displayName: { not: null },
+        OR: [{ displayName: { contains: term, mode: 'insensitive' } }, ...(term.includes('@') ? [{ email: term.toLowerCase() }, { cmuEmail: term.toLowerCase() }] : [])],
+      },
       select: userSelect, orderBy: { displayName: 'asc' }, take: 20,
     });
     return rows.map((u) => this.chatUser(u));
@@ -90,7 +93,7 @@ export class ChatService {
       this.prisma.user.findUnique({ where: { id: otherId } }),
     ]);
     if (!other) throw new NotFoundException(bi('User not found', 'ไม่พบผู้ใช้'));
-    if (!self?.cmuVerifiedAt) throw new ForbiddenException(bi('Verify your @cmu.ac.th email to start chatting', 'ยืนยันอีเมล @cmu.ac.th ก่อนจึงจะเริ่มแชทได้'));
+    if (!self) throw new NotFoundException(bi('User not found', 'ไม่พบผู้ใช้'));
     const b = await this.blocked(me, otherId);
     if (b.byMe || b.byOther) throw new ForbiddenException(CANT_CHAT);
 
