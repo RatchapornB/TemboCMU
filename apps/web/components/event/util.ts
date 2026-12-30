@@ -36,6 +36,10 @@ export const CATEGORY_GRADIENT: Record<EventCategory, string> = {
   UNIVERSITY: 'from-[#6c3ce9] to-[#20105c]',
   FACULTY: 'from-[#8b5cf6] to-[#3b1d8f]',
   CLUB: 'from-[#c084fc] to-[#6c3ce9]',
+  STUDENT: 'from-[#a78bfa] to-[#4c1d95]',
+  STUDENT_GROUP: 'from-[#9f7aea] to-[#5b21b6]',
+  EXTERNAL: 'from-[#7c6cf2] to-[#1e1b4b]',
+  OTHER: 'from-[#b794f4] to-[#553c9a]',
 };
 
 /** สถานะที่ผู้ใช้เห็นบนการ์ด/หน้ารายละเอียด */
@@ -46,8 +50,15 @@ export function eventState(e: EventSummary) {
   if (e.status === 'REJECTED') return 'rejected' as const;
   if (e.myStatus === 'REGISTERED') return 'registered' as const;
   if (e.myStatus === 'WAITLISTED') return 'waitlisted' as const;
+  if (e.myStatus === 'PENDING') return 'applied' as const;
+  if (e.myStatus === 'REJECTED') return 'declined' as const;
   if (e.registrationClosed) return 'closed' as const;
-  if (e.isFull) return 'full' as const;
+  // ลงทะเบียนผ่านฟอร์มภายนอกอย่างเดียว
+  if (e.registrationMode === 'FORM') return 'form' as const;
+  if (e.registrationOpensAt && new Date(e.registrationOpensAt) > new Date()) return 'upcoming' as const;
+  // เต็มแล้วและไม่เปิดคิวรอ (อนุมัติอัตโนมัติ) = ปิดรับ
+  if (e.isFull && !e.waitlistEnabled && e.approvalMode === 'AUTO') return 'closed' as const;
+  if (e.isFull && e.approvalMode === 'AUTO') return 'full' as const;
   return 'open' as const;
 }
 

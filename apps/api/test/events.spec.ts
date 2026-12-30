@@ -50,7 +50,8 @@ describe('Events: ค่าโพสต์ / แอดมินอนุมั�
     await agent.post('/events').send({ ...base, rewardPerCheckIn: 5 }).expect(400);
     await agent.post('/events').send({ ...base, capacity: 10, rewardPerCheckIn: 5, rewardSlots: 11 }).expect(400);
     await agent.post('/events').send({ ...base, registrationUrl: 'http://forms.gle/x' }).expect(400);
-    await agent.post('/events').send({ ...base, tags: ['ไม่มีในรายการ'] }).expect(400);
+    await agent.post('/events').send({ ...base, tags: ['x'.repeat(31)] }).expect(400); // แท็กที่สร้างเองยาวเกิน
+    await agent.post('/events').send({ ...base, tags: ['1', '2', '3', '4', '5', '6', '7', '8', '9'] }).expect(400); // เกิน 8 แท็ก
   });
 
   it('สร้าง → ล็อกค่าโพสต์ + รางวัลใน Escrow, ยังไม่ขึ้นฟีดจนแอดมินอนุมัติ แล้วค่าโพสต์เข้า BURN', async () => {
@@ -140,7 +141,8 @@ describe('Events: ค่าโพสต์ / แอดมินอนุมั�
     for (const u of [a, b, c]) await u.agent.post(`/events/${ev.id}/register`).expect(200);
     await w.agent.post(`/events/${ev.id}/register`).expect(200); // คิวรอ
 
-    await org.agent.get(`/events/${ev.id}/checkin-code`).expect(400); // ยังไม่ถึงเวลา
+    // ยังไม่ถึงเวลา: ได้สถานะแต่ไม่ได้รหัส (QR แบบเปลี่ยนทุกนาที)
+    expect((await org.agent.get(`/events/${ev.id}/checkin-code`).expect(200)).body).toMatchObject({ windowOpen: false, code: '', qrMode: 'DYNAMIC' });
     await startNow(ev.id);
     await a.agent.get(`/events/${ev.id}/checkin-code`).expect(403);
     const { code, checkInUrl } = (await org.agent.get(`/events/${ev.id}/checkin-code`).expect(200)).body;

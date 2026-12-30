@@ -1,9 +1,11 @@
 'use client';
+import { AuthProgress } from '@/components/auth-progress';
 import { FormEvent, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { FACULTIES, facultyLabel, type MeResponse } from '@tembo/shared';
+import { FACULTIES, facultyLabel, MEMBER_TYPE_LABEL, MEMBER_TYPES, type MemberType, type MeResponse } from '@tembo/shared';
 import { getMe, patch } from '@/lib/api';
+import { setupPath } from '@/lib/setup';
 import { Button, Card, cx, ErrorText, Input, Logo } from '@/components/ui';
 import { Req, Select } from '@/components/form';
 import { LanguageSwitch } from '@/components/shell';
@@ -17,6 +19,7 @@ export function ProfileForm({ mode }: { mode: 'setup' | 'edit' }) {
   const router = useRouter();
   const { t, p } = useT();
   const [displayName, setDisplayName] = useState('');
+  const [needsPassword, setNeedsPassword] = useState(false);
   const [faculty, setFaculty] = useState('');
   const [studyYear, setStudyYear] = useState(1);
   const [bio, setBio] = useState('');
@@ -24,26 +27,29 @@ export function ProfileForm({ mode }: { mode: 'setup' | 'edit' }) {
   const [skills, setSkills] = useState<string[]>([]);
   const [skill, setSkill] = useState('');
   const [discoverable, setDiscoverable] = useState(true);
+  const [memberType, setMemberType] = useState<MemberType>('STUDENT');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     getMe().then((me) => {
-      if (!me.hasPassword) { router.replace('/set-password'); return; }
+      // ขั้นตั้งค่า: ยังไม่ยอมรับข้อกำหนด → ไปหน้าข้อกำหนดก่อน
+      if (mode === 'setup' && !me.termsAccepted) { router.replace('/terms'); return; }
+      setNeedsPassword(!me.hasPassword);
       setDisplayName(me.displayName ?? '');
       setFaculty(me.faculty ?? '');
       setStudyYear(me.studyYear ?? 1);
-      setBio(me.bio ?? ''); setMajor(me.major ?? ''); setSkills(me.skills); setDiscoverable(me.discoverable);
+      setBio(me.bio ?? ''); setMajor(me.major ?? ''); setSkills(me.skills); setDiscoverable(me.discoverable); setMemberType(me.memberType);
     }).catch(() => router.replace('/login'));
-  }, [router]);
+  }, [router, mode]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     setError(''); setLoading(true);
     try {
       const extra = skill.trim() && !skills.includes(skill.trim()) ? [...skills, skill.trim().slice(0, 24)].slice(0, 8) : skills;
-      const me = await patch<MeResponse>('/me/profile', { displayName, faculty, studyYear, bio, major, skills: extra, discoverable });
-      router.replace(mode === 'setup' ? (me.interests.length ? '/explore' : '/preferences?welcome=1') : '/me');
+      const me = await patch<MeResponse>('/me/profile', { displayName, faculty, studyYear, bio, major, skills: extra, discoverable, memberType });
+      router.replace(mode === 'setup' ? setupPath(me) ?? '/explore' : '/me');
     } catch (err) { setError((err as Error).message); } finally { setLoading(false); }
   }
 
@@ -51,12 +57,22 @@ export function ProfileForm({ mode }: { mode: 'setup' | 'edit' }) {
     <div className={cx('mx-auto max-w-xl space-y-6', mode === 'setup' && 'px-4 py-10')}>
       {mode === 'setup' && <div className="flex items-center justify-between gap-3"><Logo size="lg" /><div className="w-56"><LanguageSwitch compact /></div></div>}
     <Card className="p-6">
+      {mode === 'setup' && needsPassword && <div className="mb-4"><AuthProgress step={4} mode="signup" /></div>}
       <form onSubmit={submit} className="space-y-5">
         <div>
           <h2 className="text-xl font-extrabold">{mode === 'setup' ? t('Set up your profile', 'ตั้งค่าโปรไฟล์') : t('Profile settings', 'ตั้งค่าโปรไฟล์')}</h2>
-          <p className="text-sm text-muted-foreground">{mode === 'setup' ? t('Step 1 of 2 · next you’ll pick what you like.', 'ขั้นที่ 1 จาก 2 · ถัดไปเลือกสิ่งที่คุณชอบ') : t('Your name, faculty, year and language. Interests are in Preferences.', 'ชื่อ คณะ ชั้นปี และภาษา · ความสนใจตั้งได้ที่หน้าปรับแต่งความชอบ')}</p>
+          <p className="text-sm text-muted-foreground">{mode === 'setup' ? t('Your account details · next you’ll create a password and pick what you like.', 'ข้อมูลบัญชี · ถัดไปตั้งรหัสผ่าน และเลือกสิ่งที่คุณชอบ') : t('Your name, faculty, year and language. Interests are in Preferences.', 'ชื่อ คณะ ชั้นปี และภาษา · ความสนใจตั้งได้ที่หน้าปรับแต่งความชอบ')}</p>
         </div>
         {mode === 'edit' && <div><span className="mb-1.5 block text-sm font-medium">{t('Language', 'ภาษา')}</span><LanguageSwitch compact /></div>}
+        <div>
+          <span className="mb-1.5 block text-sm font-medium">{t('I am a', 'สถานะ')}<Req /></span>
+          <div role="radiogroup" aria-label={t('I am a', 'สถานะ')} className="grid grid-cols-2 gap-1 rounded-[14px] bg-lavender-soft p-1">
+            {MEMBER_TYPES.map((m) => (
+              <button key={m} type="button" role="radio" aria-checked={memberType === m} onClick={() => setMemberType(m)}
+                className={cx('h-10 rounded-[11px] text-sm font-bold', memberType === m ? 'bg-card text-primary shadow-card' : 'text-indigo/60')}>{p(MEMBER_TYPE_LABEL[m])}</button>
+            ))}
+          </div>
+        </div>
         <Input label={t('Display name *', 'ชื่อที่แสดง *')} required maxLength={50} value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
         <div>
           <span className="mb-1.5 block text-sm font-medium">{t('Faculty', 'คณะ')}<Req /></span>
@@ -92,7 +108,7 @@ export function ProfileForm({ mode }: { mode: 'setup' | 'edit' }) {
           </div>
         </details>
         <ErrorText>{error}</ErrorText>
-        <Button className="w-full" disabled={loading || !faculty || !displayName.trim()}>{loading ? t('Saving…', 'กำลังบันทึก…') : mode === 'setup' ? t('Next: pick your interests', 'ถัดไป: เลือกความชอบ') : t('Save', 'บันทึก')}</Button>
+        <Button className="w-full" disabled={loading || !faculty || !displayName.trim()}>{loading ? t('Saving…', 'กำลังบันทึก…') : mode === 'setup' ? (needsPassword ? t('Next: create a password', 'ถัดไป: ตั้งรหัสผ่าน') : t('Next: pick your interests', 'ถัดไป: เลือกความชอบ')) : t('Save', 'บันทึก')}</Button>
         {mode === 'edit' && <Link href="/preferences" className="block text-center text-sm font-bold text-primary">{t('Edit interests & preferences →', 'ปรับแต่งความชอบ →')}</Link>}
       </form>
     </Card>

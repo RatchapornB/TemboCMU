@@ -3,7 +3,7 @@ import { createContext, FormEvent, ReactNode, Suspense, useCallback, useContext,
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
-  Bell, CalendarDays, Check, ClipboardList, Coins, FileText, Gift, Home, Languages, LogOut, Menu, Search, GraduationCap, MessageCircle, ShieldAlert, UsersRound, ShieldCheck, Ticket, Trophy, UserRound, Compass, History,
+  Bell, CalendarDays, Check, ClipboardList, Coins, FileText, Gift, Home, Languages, LogOut, Menu, Search, GraduationCap, MessageCircle, ShieldAlert, UsersRound, ShieldCheck, Ticket, Trophy, UserRound, History,
 } from 'lucide-react';
 import { facultyLabel, type Lang, type MeResponse } from '@tembo/shared';
 import { useT } from '@/lib/i18n';
@@ -21,20 +21,20 @@ export function useMe() {
 }
 
 /** โครงหน้าหลักตาม Figma: แถบบน (เมนู · TEMBO · ค้นหา · โปรไฟล์) + เนื้อหาคอลัมน์เดียว */
-export function AppShell(props: { children: ReactNode; requireOnboarded?: boolean; /** หน้า All / Feed แบบหลายคอลัมน์ (Figma) */ wide?: boolean }) {
+export function AppShell(props: { children: ReactNode; requireOnboarded?: boolean; /** หน้า All / Feed แบบหลายคอลัมน์ (Figma) */ wide?: boolean; /** ไม่มีกรอบเนื้อหา (หน้าแอดมินจัดเลย์เอาต์เอง) */ bare?: boolean }) {
   return <Suspense fallback={<Spinner />}><Shell {...props} /></Suspense>;
 }
 
-function Shell({ children, requireOnboarded = true, wide = false }: { children: ReactNode; requireOnboarded?: boolean; wide?: boolean }) {
+function Shell({ children, requireOnboarded = true, wide = false, bare = false }: { children: ReactNode; requireOnboarded?: boolean; wide?: boolean; bare?: boolean }) {
   const router = useRouter();
   const [me, setMe] = useState<MeResponse | null>(null);
   const reload = useCallback(async () => {
     try {
       const m = await getMe();
-      // บังคับตั้งรหัสผ่านทุกคน (รวมผู้ใช้เดิม) ก่อนใช้งานหน้าไหนก็ได้
-      if (!m.hasPassword || (requireOnboarded && !m.onboarded)) { router.replace(setupPath(m)!); return; }
+      // บังคับยอมรับข้อกำหนด + ตั้งรหัสผ่านทุกคน (รวมผู้ใช้เดิม) ก่อนใช้งานหน้าไหนก็ได้
+      if (!m.termsAccepted || !m.hasPassword || !m.profileDone || (requireOnboarded && !m.onboarded)) { router.replace(setupPath(m)!); return; }
       setMe(m);
-    } catch { router.replace('/login'); }
+    } catch { router.replace(`/login?next=${encodeURIComponent(location.pathname + location.search)}`); }
   }, [router, requireOnboarded]);
   useEffect(() => { reload(); }, [reload]);
 
@@ -43,7 +43,7 @@ function Shell({ children, requireOnboarded = true, wide = false }: { children: 
     <Ctx.Provider value={{ me, reload }}>
       <ChatPopupProvider>
         <Header me={me} />
-        <main className={cx('mx-auto px-5 pt-4 pb-16', wide ? 'max-w-[1328px] md:px-6' : 'max-w-2xl')}>{children}</main>
+        {bare ? <main>{children}</main> : <main className={cx('mx-auto px-5 pt-4 pb-16', wide ? 'max-w-[1328px] md:px-6' : 'max-w-2xl')}>{children}</main>}
       </ChatPopupProvider>
     </Ctx.Provider>
   );
@@ -52,8 +52,7 @@ function Shell({ children, requireOnboarded = true, wide = false }: { children: 
 // ───────────── เมนู ─────────────
 
 const MAIN_NAV = [
-  { href: '/explore', en: 'All', th: 'ทั้งหมด', icon: Compass, match: (p: string) => p === '/explore' },
-  { href: '/feed', en: 'Feed', th: 'ฟีด', icon: Home, match: (p: string) => p === '/feed' },
+  { href: '/explore', en: 'Feed', th: 'ฟีด', icon: Home, match: (p: string) => p === '/explore' || p === '/feed' },
   { href: '/surveys', en: 'Surveys', th: 'แบบสอบถาม', icon: FileText, match: (p: string) => p.startsWith('/surveys') },
   { href: '/events', en: 'Events', th: 'กิจกรรม', icon: CalendarDays, match: (p: string) => p.startsWith('/events') },
   { href: '/tutors', en: 'Tutors', th: 'ติวเตอร์', icon: GraduationCap, match: (p: string) => p.startsWith('/tutors') || p.startsWith('/bookings') },
@@ -106,7 +105,7 @@ function MoreMenu({ isAdmin }: { isAdmin: boolean }) {
           {MAIN_NAV.map((n) => <MenuItem key={n.href} href={n.href} icon={n.icon} label={t(n.en, n.th)} active={n.match(path)} />)}
           <hr className="mx-3 my-1.5 border-border" />
           {MORE_NAV.map((n) => <MenuItem key={n.href} href={n.href} icon={n.icon} label={t(n.en, n.th)} active={n.match(path)} />)}
-          {isAdmin && <MenuItem href="/admin" label={t('Admin', 'แอดมิน')} icon={ShieldCheck} active={path === '/admin'} />}
+          {isAdmin && <MenuItem href="/admin" label={t('Admin', 'แอดมิน')} icon={ShieldCheck} active={path.startsWith('/admin')} />}
           <hr className="mx-3 my-1.5 border-border" />
           <LanguageSwitch />
         </nav>
@@ -186,9 +185,12 @@ function Header({ me }: { me: MeResponse }) {
   const [q, setQ] = useState(params.get('q') ?? '');
   const [searchOpen, setSearchOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
+  const onSearchPage = usePathname() === '/search';
+  // หน้าค้นหามีช่องค้นหาของตัวเอง: ซ่อนช่องในแถบบน
+  useEffect(() => { if (onSearchPage) setSearchOpen(false); }, [onSearchPage]);
   function search(e: FormEvent) {
     e.preventDefault();
-    router.push(q.trim() ? `/explore?q=${encodeURIComponent(q.trim())}` : '/explore');
+    router.push(q.trim() ? `/search?q=${encodeURIComponent(q.trim())}` : '/search');
   }
   return (
     <header className="sticky top-0 z-40 bg-card/95 backdrop-blur-xl">
@@ -197,13 +199,14 @@ function Header({ me }: { me: MeResponse }) {
           <MoreMenu isAdmin={me.role === 'ADMIN'} />
           <Link href="/explore" aria-label="TEMBO" className="shrink-0"><Logo size="sm" /></Link>
         </div>
-        <form onSubmit={search} role="search" className={cx('relative min-w-0 flex-1 md:mx-auto md:max-w-[680px]', searchOpen ? 'flex' : 'hidden md:flex')}>
+        <form onSubmit={search} role="search" className={cx('relative min-w-0 flex-1 md:mx-auto md:max-w-[680px]', onSearchPage ? 'invisible hidden md:flex' : searchOpen ? 'flex' : 'hidden md:flex')}>
           <Search className="pointer-events-none absolute top-1/2 left-3.5 size-5 -translate-y-1/2 text-muted-foreground" />
-          <input ref={searchRef} value={q} onChange={(e) => setQ(e.target.value)} onBlur={() => !q && setSearchOpen(false)} aria-label={t('Search', 'ค้นหา')} placeholder={t('Search', 'ค้นหา')}
+          <input ref={searchRef} value={q} onChange={(e) => setQ(e.target.value)} onBlur={() => !q && setSearchOpen(false)} aria-label={t('Search', 'ค้นหา')} placeholder={t('Search people, events, surveys, tutors', 'ค้นหาผู้คน กิจกรรม แบบสอบถาม ติวเตอร์')}
+            onFocus={() => { if (!onSearchPage) router.push(q.trim() ? `/search?q=${encodeURIComponent(q.trim())}` : '/search'); }}
             className="h-11 w-full rounded-full bg-[#ebe7f5] pr-4 pl-11 text-[15px] outline-none placeholder:text-muted-foreground focus:bg-card focus:ring-2 focus:ring-primary" />
         </form>
         <div className={cx('ml-auto flex shrink-0 items-center justify-end gap-1 md:ml-0 md:w-[200px] xl:w-[300px]', searchOpen && 'hidden md:flex')}>
-          <button type="button" aria-label={t('Search', 'ค้นหา')} onClick={() => { setSearchOpen(true); setTimeout(() => searchRef.current?.focus(), 0); }}
+          <button type="button" aria-label={t('Search', 'ค้นหา')} onClick={() => router.push('/search')}
             className="flex size-10 items-center justify-center rounded-xl text-indigo hover:bg-lavender-soft md:hidden"><Search className="size-5" /></button>
           <NotificationBell />
           <ChatButton />
@@ -275,8 +278,7 @@ export const announceUnread = (n: number) => window.dispatchEvent(new CustomEven
 
 /** เมนูหลัก 5 หมวด (Navigation Menu Structure): All · Feed · Surveys · Events · Tutor */
 const FEED_TABS = [
-  { key: 'all', en: 'All', th: 'ทั้งหมด', href: '/explore' },
-  { key: 'feed', en: 'Your feed', th: 'ฟีดของคุณ', href: '/feed' },
+  { key: 'feed', en: 'Feed', th: 'ฟีด', href: '/explore' },
   { key: 'survey', en: 'Surveys', th: 'แบบสอบถาม', href: '/surveys' },
   { key: 'event', en: 'Events', th: 'กิจกรรม', href: '/events' },
   { key: 'tutor', en: 'Tutors', th: 'ติวเตอร์', href: '/tutors' },
@@ -294,6 +296,28 @@ export function FeedTabs({ active }: { active: (typeof FEED_TABS)[number]['key']
               active === t.key ? 'bg-primary text-white' : 'mb-1 rounded-b-[14px] bg-lavender text-indigo/70 hover:text-indigo')}>{tr(t.en, t.th)}</Link>
         ))}
       </div>
+    </nav>
+  );
+}
+
+/** แท็บย่อยของ Feed: ทั้งหมด (/explore) · สำหรับคุณ · คณะของฉัน · มหาวิทยาลัย (/feed?tab=) — แต่ละแท็บใช้ logic เดิม */
+const FEED_SUB = [
+  { key: 'all', en: 'All', th: 'ทั้งหมด', href: '/explore' },
+  { key: 'foryou', en: 'For You', th: 'สำหรับคุณ', href: '/feed' },
+  { key: 'faculty', en: 'My Faculty', th: 'คณะของฉัน', href: '/feed?tab=faculty' },
+  { key: 'university', en: 'University', th: 'มหาวิทยาลัย', href: '/feed?tab=university' },
+] as const;
+export type FeedSubKey = (typeof FEED_SUB)[number]['key'];
+export function FeedSubTabs({ active }: { active: FeedSubKey }) {
+  const { t } = useT();
+  return (
+    <nav aria-label={t('Feed', 'ฟีด')} className="-mx-5 flex gap-2 overflow-x-auto px-5 pb-0.5">
+      {FEED_SUB.map((x) => (
+        <Link key={x.key} href={x.href} scroll={false} aria-current={active === x.key ? 'page' : undefined}
+          className={cx('shrink-0 rounded-full px-4 py-2 text-[13px] font-bold whitespace-nowrap', active === x.key ? 'bg-indigo text-white' : 'bg-card text-indigo shadow-sm hover:bg-lavender-soft')}>
+          {t(x.en, x.th)}
+        </Link>
+      ))}
     </nav>
   );
 }

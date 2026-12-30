@@ -1,8 +1,9 @@
 import type { z } from 'zod';
 import { Body, Controller, Query, Get, HttpCode, Patch, Post, UseGuards } from '@nestjs/common';
 import {
-  RequestCmuEmailInput, requestCmuEmailSchema, UpdateProfileInput, updateProfileSchema, preferencesSchema,
+  acceptTermsSchema, RequestCmuEmailInput, requestCmuEmailSchema, UpdateProfileInput, updateProfileSchema, preferencesSchema,
   VerifyCmuEmailInput, verifyCmuEmailSchema,
+  COIN_PERIODS, type CoinPeriod,
 } from '@tembo/shared';
 import { AuthGuard, AuthUser, CurrentUser } from '../common/auth';
 import { ZodPipe } from '../common/zod.pipe';
@@ -19,6 +20,13 @@ export class UsersController {
     // นับวันที่เข้าแอป (streak / ภารกิจรายวัน) + สถานะออนไลน์ในแชท — ล้มเหลวก็ไม่กระทบหน้าเว็บ
     await this.quests.touch(u.id).catch(() => undefined);
     return this.users.me(u.id);
+  }
+
+  /** ยอมรับข้อกำหนด/นโยบาย — ต้องส่งเลขฉบับที่อ่าน (กันยอมรับฉบับเก่าจากหน้าที่เปิดค้างไว้) */
+  @Post('terms')
+  @HttpCode(200)
+  acceptTerms(@CurrentUser() u: AuthUser, @Body(new ZodPipe(acceptTermsSchema)) _body: unknown) {
+    return this.users.acceptTerms(u.id);
   }
 
   @Patch('profile')
@@ -45,8 +53,9 @@ export class UsersController {
   }
 
   @Get('wallet')
-  wallet(@CurrentUser() u: AuthUser, @Query('limit') limit?: string, @Query('before') before?: string) {
+  wallet(@CurrentUser() u: AuthUser, @Query('limit') limit?: string, @Query('before') before?: string, @Query('period') period?: string) {
     const b = before ? new Date(before) : undefined;
-    return this.users.wallet(u.id, Number(limit) || 20, b && !Number.isNaN(b.getTime()) ? b : undefined);
+    const p = (COIN_PERIODS as readonly string[]).includes(period ?? '') ? (period as CoinPeriod) : 'all';
+    return this.users.wallet(u.id, Number(limit) || 20, b && !Number.isNaN(b.getTime()) ? b : undefined, p);
   }
 }

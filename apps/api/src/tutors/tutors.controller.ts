@@ -18,7 +18,7 @@ export class TutorsController {
   @Get()
   list(@CurrentUser() u: AuthUser, @Query() q: Record<string, string>) {
     const filter = (['all', 'mytutor', 'board', 'saved'] as const).find((x) => x === q.filter) ?? 'all';
-    return this.tutors.list(u.id, { filter, q: q.q, subject: q.subject, mode: q.mode, maxPrice: num(q.maxPrice), minRating: num(q.minRating), when: q.when, part: q.part, sort: q.sort });
+    return this.tutors.list(u.id, { filter, q: q.q, subject: q.subject, mode: q.mode, maxPrice: num(q.maxPrice), minPrice: num(q.minPrice), faculty: q.faculty?.slice(0, 80) || undefined, minRating: num(q.minRating), when: q.when, part: q.part, sort: q.sort });
   }
 
   @Get('board')
@@ -90,11 +90,11 @@ export class AdminTutorController {
   constructor(private readonly tutors: TutorsService) {}
 
   @Get('disputes')
-  disputes() { return this.tutors.disputes(); }
+  disputes(@Query('status') status?: string) { return this.tutors.disputes(status === 'decided'); }
 
   @Post('bookings/:id/resolve')
   @HttpCode(200)
-  resolve(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new ZodPipe(resolveBookingSchema)) body: z.output<typeof resolveBookingSchema>) { return this.tutors.resolve(u.id, id, body.outcome); }
+  resolve(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new ZodPipe(resolveBookingSchema)) body: z.output<typeof resolveBookingSchema>) { return this.tutors.resolve(u.id, id, body.outcome, body.note); }
 
   @Post('reviews/:id/hide')
   @HttpCode(200)

@@ -21,7 +21,7 @@ const bookingInclude = { post: { select: { id: true, topic: true, subject: true,
 type BookingRow = Prisma.TutorBookingGetPayload<{ include: typeof bookingInclude }>;
 type Busy = { startsAt: Date; endsAt: Date }[];
 
-export interface TutorListQuery { filter?: 'all' | 'mytutor' | 'board' | 'saved'; q?: string; subject?: string; mode?: string; maxPrice?: number; minRating?: number; when?: string; part?: string; sort?: string }
+export interface TutorListQuery { filter?: 'all' | 'mytutor' | 'board' | 'saved'; q?: string; subject?: string; mode?: string; maxPrice?: number; minPrice?: number; faculty?: string; minRating?: number; when?: string; part?: string; sort?: string }
 
 /** วันที่ตามเวลาไทย → เวลาเริ่มวัน (UTC) */
 const dayStart = (key: string) => { const [y, m, d] = key.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d) - BKK); };
@@ -129,7 +129,10 @@ export class TutorsService implements OnModuleInit, OnModuleDestroy {
     }
     if (q.subject) where.subject = q.subject;
     if (q.mode === 'ONLINE' || q.mode === 'ONSITE') where.mode = { in: [q.mode, 'BOTH'] };
-    if (q.maxPrice !== undefined && Number.isFinite(q.maxPrice)) where.pricePerHour = { lte: q.maxPrice };
+    if ((q.maxPrice !== undefined && Number.isFinite(q.maxPrice)) || (q.minPrice !== undefined && Number.isFinite(q.minPrice))) {
+      where.pricePerHour = { ...(q.maxPrice !== undefined && Number.isFinite(q.maxPrice) ? { lte: q.maxPrice } : {}), ...(q.minPrice !== undefined && Number.isFinite(q.minPrice) ? { gte: q.minPrice } : {}) };
+    }
+    if (q.faculty) where.tutor = { faculty: q.faculty };
     const term = q.q?.trim();
     if (term) {
       where.OR = [
@@ -529,15 +532,19 @@ export class TutorsService implements OnModuleInit, OnModuleDestroy {
 
   // ───────────── แอดมิน ─────────────
 
-  async disputes() {
-    const rows = await this.prisma.tutorBooking.findMany({ where: { status: 'DISPUTED' }, include: bookingInclude, orderBy: { endsAt: 'asc' } });
-    return rows.map((r) => ({ ...this.item(r, r.learnerId), learnerReport: r.learnerReport, tutorReport: r.tutorReport }));
+  /** ข้อพิพาท: รอตัดสิน / ตัดสินแล้ว (ล่าสุด 100 รายการ) */
+  async disputes(decided = false) {
+    const rows = await this.prisma.tutorBooking.findMany({
+      where: decided ? { adminDecidedAt: { not: null } } : { status: 'DISPUTED' },
+      include: bookingInclude, orderBy: decided ? { adminDecidedAt: 'desc' } : { endsAt: 'asc' }, take: 100,
+    });
+    return rows.map((r) => ({ ...this.item(r, r.learnerId), learnerReport: r.learnerReport, tutorReport: r.tutorReport, adminDecidedAt: r.adminDecidedAt?.toISOString() ?? null, adminNote: r.adminNote }));
   }
 
-  async resolve(adminId: string, id: string, outcome: 'COMPLETED' | 'REFUNDED' | 'NO_SHOW') {
+  async resolve(adminId: string, id: string, outcome: 'COMPLETED' | 'REFUNDED' | 'NO_SHOW', note = '') {
     const b = await this.booking(adminId, id, true);
     if (b.status !== 'DISPUTED' && !(b.status === 'CONFIRMED' && new Date() >= b.endsAt)) throw new BadRequestException(bi('This booking doesn’t need a decision', 'การจองนี้ไม่ต้องตัดสิน'));
-    await this.prisma.$transaction((tx) => this.settle(tx, b, outcome, outcome === 'REFUNDED' ? b.deposit : 0));
+    await this.prisma.$transaction((tx) => this.settle(tx, b, outcome, outcome === 'REFUNDED' ? b.deposit : 0, { adminDecidedAt: new Date(), adminNote: note || null }));
     return { ok: true };
   }
 

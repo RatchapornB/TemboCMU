@@ -245,7 +245,10 @@ export const passwordSchema = z.string()
   .refine((v) => /\d/.test(v), bi('Add a number (0–9)', 'ต้องมีตัวเลข (0–9)'))
   .refine((v) => /[^A-Za-z0-9\s]/.test(v), bi('Add a special character such as ! @ # $ %', 'ต้องมีอักขระพิเศษ เช่น ! @ # $ %'));
 /** ขอ OTP: บัญชีที่มีรหัสผ่านต้องส่ง password มาด้วย · reset = ลืมรหัสผ่าน (ยืนยันอีเมลแล้วตั้งรหัสใหม่) */
-export const requestOtpSchema = z.object({ email, password: z.string().max(200).optional(), reset: z.boolean().optional() });
+/** signin = เข้าสู่ระบบบัญชีเดิมเท่านั้น (ไม่สร้างบัญชี) · signup = สมัครใหม่ (อีเมลต้องยังไม่มีบัญชี) · ไม่ส่ง = แบบเดิม */
+export const AUTH_MODES = ['signin', 'signup'] as const;
+export type AuthMode = (typeof AUTH_MODES)[number];
+export const requestOtpSchema = z.object({ email, password: z.string().max(200).optional(), reset: z.boolean().optional(), mode: z.enum(AUTH_MODES).optional() });
 export const verifyOtpSchema = z.object({
   email,
   code: otpCode,
@@ -253,12 +256,16 @@ export const verifyOtpSchema = z.object({
   /** ได้จากขั้นรหัสผ่าน (ผ่านรหัสผ่านแล้ว) — ใช้ได้ 10 นาที */
   ticket: z.string().max(2000).optional(),
   reset: z.boolean().optional(),
+  mode: z.enum(AUTH_MODES).optional(),
 });
 export interface RequestOtpResponse {
   /** true = บัญชีนี้มีรหัสผ่าน ต้องกรอกรหัสผ่านก่อน (ยังไม่ได้ส่ง OTP) */
   needsPassword: boolean;
   otpSent: boolean;
   ticket?: string;
+  /** รหัสหมดอายุใน (นาที) · ขอรหัสใหม่ได้อีกใน (วินาที) */
+  expiresInMin?: number;
+  resendInSec?: number;
 }
 export const setPasswordSchema = z.object({ password: passwordSchema, currentPassword: z.string().max(200).optional() });
 export const updateProfileSchema = z.object({
@@ -271,7 +278,15 @@ export const updateProfileSchema = z.object({
   major: z.string().trim().max(80).optional(),
   skills: z.array(z.string().trim().min(1).max(24)).max(8).optional(),
   discoverable: z.boolean().optional(),
+  memberType: z.enum(['STUDENT', 'STAFF']).optional(),
 });
+export const MEMBER_TYPES = ['STUDENT', 'STAFF'] as const;
+export type MemberType = (typeof MEMBER_TYPES)[number];
+export const MEMBER_TYPE_LABEL: Record<MemberType, string> = { STUDENT: bi('Student', 'นักศึกษา'), STAFF: bi('Staff / faculty member', 'บุคลากร / อาจารย์') };
+
+/** ฉบับของข้อกำหนดการใช้งาน + นโยบายความเป็นส่วนตัว — เปลี่ยนเนื้อหาเมื่อไร เปลี่ยนเลขนี้ ทุกคนต้องยอมรับใหม่ */
+export const TERMS_VERSION = '2026-12-28';
+export const acceptTermsSchema = z.object({ version: z.literal(TERMS_VERSION, { errorMap: () => ({ message: bi('Please reload the page and read the latest terms', 'กรุณาโหลดหน้าใหม่แล้วอ่านข้อกำหนดฉบับล่าสุด') }) }) });
 export const requestCmuEmailSchema = z.object({
   cmuEmail: email.refine((e) => e.endsWith(`@${CMU_EMAIL_DOMAIN}`), bi('Must be a @cmu.ac.th email', 'ต้องเป็นอีเมล @cmu.ac.th')),
 });
@@ -310,6 +325,9 @@ export interface MeResponse {
   canPostFaculty: boolean;
   referralCode: string;
   onboarded: boolean;
+  /** ยอมรับข้อกำหนด/นโยบายฉบับปัจจุบันแล้ว */
+  termsAccepted: boolean;
+  memberType: MemberType;
   balance: number;
   stats: { responses: number; surveysPosted: number; coinEarned: number; eventsJoined: number; eventsCheckedIn: number };
 }
@@ -758,15 +776,64 @@ export interface SurveyResults {
 
 // ───────────────────────── Event (ขั้นที่ 4) ─────────────────────────
 
-export const EVENT_CATEGORIES = ['UNIVERSITY', 'FACULTY', 'CLUB'] as const;
+export const EVENT_CATEGORIES = ['UNIVERSITY', 'FACULTY', 'CLUB', 'STUDENT', 'STUDENT_GROUP', 'EXTERNAL', 'OTHER'] as const;
 export type EventCategory = (typeof EVENT_CATEGORIES)[number];
-export const EVENT_CATEGORY_LABEL: Record<EventCategory, string> = { UNIVERSITY: bi('University', 'มหาวิทยาลัย'), FACULTY: bi('Faculty', 'คณะ'), CLUB: bi('Club', 'ชมรม') };
+export const EVENT_CATEGORY_LABEL: Record<EventCategory, string> = {
+  UNIVERSITY: bi('University', 'มหาวิทยาลัย'), FACULTY: bi('Faculty', 'คณะ'), CLUB: bi('Club', 'ชมรม'),
+  STUDENT: bi('Student-organized', 'นักศึกษาจัดเอง'), STUDENT_GROUP: bi('Student group', 'กลุ่มนักศึกษา'),
+  EXTERNAL: bi('External organization', 'หน่วยงานภายนอก'), OTHER: bi('Other', 'อื่น ๆ'),
+};
+/** ชื่อประเภทที่แสดง (ถ้าเลือก "อื่น ๆ" ใช้ชื่อที่ผู้จัดกรอก) */
+export const eventCategoryLabel = (c: EventCategory, other?: string | null) => (c === 'OTHER' && other?.trim() ? other.trim() : EVENT_CATEGORY_LABEL[c]);
+
+/**
+ * แท็กกิจกรรม: หมวดความสนใจหลัก (INTERESTS) + แท็กเพิ่มเติม · ผู้จัดสร้างแท็กเองได้ (เก็บตามที่พิมพ์ ตัดช่องว่างซ้ำ ไม่ซ้ำกันแบบไม่สนตัวพิมพ์)
+ */
+export const EVENT_TAG_GROUPS: { en: string; th: string; tags: { key: string; en: string }[] }[] = [
+  { en: 'Academic', th: 'วิชาการ', tags: [{ key: 'วิชาการ', en: 'Academic' }, { key: 'การศึกษา', en: 'Education' }, { key: 'วิทยาศาสตร์', en: 'Science' }, { key: 'ภาษา', en: 'Languages' }, { key: 'ทุนการศึกษา', en: 'Scholarships' }, { key: 'สัมมนา', en: 'Seminars' }] },
+  { en: 'Careers', th: 'อาชีพ', tags: [{ key: 'อาชีพและฝึกงาน', en: 'Careers & internships' }, { key: 'ธุรกิจ', en: 'Business' }, { key: 'สตาร์ทอัพ', en: 'Startups' }, { key: 'เวิร์กช็อป', en: 'Workshops' }] },
+  { en: 'Technology', th: 'เทคโนโลยี', tags: [{ key: 'เทคโนโลยี', en: 'Technology' }, { key: 'AI และข้อมูล', en: 'AI & data' }, { key: 'โปรแกรมมิ่ง', en: 'Programming' }, { key: 'เกม', en: 'Gaming' }] },
+  { en: 'Arts', th: 'ศิลปะ', tags: [{ key: 'ศิลปะและการออกแบบ', en: 'Art & design' }, { key: 'ดนตรี', en: 'Music' }, { key: 'ภาพยนตร์และสื่อ', en: 'Film & media' }, { key: 'ถ่ายภาพ', en: 'Photography' }, { key: 'นิทรรศการ', en: 'Exhibitions' }] },
+  { en: 'Society', th: 'สังคม', tags: [{ key: 'สังคมและวัฒนธรรม', en: 'Society & culture' }, { key: 'อาสาสมัคร', en: 'Volunteering' }, { key: 'สิ่งแวดล้อม', en: 'Environment' }, { key: 'สุขภาพ', en: 'Health' }, { key: 'สุขภาพจิต', en: 'Mental wellbeing' }] },
+  { en: 'Sports & competitions', th: 'กีฬาและการแข่งขัน', tags: [{ key: 'กีฬา', en: 'Sports' }, { key: 'ออกกำลังกาย', en: 'Fitness' }, { key: 'การแข่งขัน', en: 'Competitions' }, { key: 'แฮกกาธอน', en: 'Hackathons' }] },
+  { en: 'Personal growth & general', th: 'พัฒนาตนเองและทั่วไป', tags: [{ key: 'พัฒนาตนเอง', en: 'Personal growth' }, { key: 'อาหาร', en: 'Food' }, { key: 'ท่องเที่ยว', en: 'Travel' }, { key: 'พบปะเพื่อนใหม่', en: 'Meet new people' }, { key: 'กิจกรรมทั่วไป', en: 'General' }] },
+];
+export const EVENT_TAGS: readonly string[] = EVENT_TAG_GROUPS.flatMap((g) => g.tags.map((t) => t.key));
+const EVENT_TAG_EN: Record<string, string> = Object.fromEntries(EVENT_TAG_GROUPS.flatMap((g) => g.tags.map((t) => [t.key, t.en])));
+/** ชื่อแท็กที่แสดง (แท็กในระบบมี 2 ภาษา แท็กที่ผู้จัดสร้างแสดงตามที่พิมพ์) */
+export const tagLabel = (v: string) => (v in EVENT_TAG_EN ? bi(EVENT_TAG_EN[v], v) : interestLabel(v));
+/** จัดรูปแท็ก: ตัดช่องว่าง, แท็กที่ตรงกับชื่อภาษาอังกฤษ/ไทยของแท็กในระบบใช้คีย์เดียวกัน, ไม่ซ้ำ (ไม่สนตัวพิมพ์) */
+export function normalizeTags(tags: string[]): string[] {
+  const out: string[] = []; const seen = new Set<string>();
+  for (const raw of tags) {
+    const v = raw.replace(/\s+/g, ' ').trim().replace(/^#/, '');
+    if (!v) continue;
+    const lc = v.toLowerCase();
+    const known = EVENT_TAGS.find((k) => k.toLowerCase() === lc || EVENT_TAG_EN[k].toLowerCase() === lc);
+    const key = known ?? v;
+    if (seen.has(key.toLowerCase())) continue;
+    seen.add(key.toLowerCase()); out.push(key);
+  }
+  return out;
+}
+export const EVENT_TAG_MAX_LEN = 30;
+const eventTagsSchema = z.array(z.string().max(EVENT_TAG_MAX_LEN, bi(`Tags can be up to ${EVENT_TAG_MAX_LEN} characters`, `แท็กยาวได้ไม่เกิน ${EVENT_TAG_MAX_LEN} ตัวอักษร`)))
+  .transform(normalizeTags);
+
+/** รูปแบบแจกเหรียญจากการเช็กอิน */
+export const EVENT_REWARD_MODES = ['FIXED', 'LIMITED', 'RANDOM'] as const;
+export type EventRewardMode = (typeof EVENT_REWARD_MODES)[number];
+export const EVENT_REWARD_MODE_LABEL: Record<EventRewardMode, { title: string; hint: string }> = {
+  FIXED: { title: bi('Everyone who checks in', 'ทุกคนที่เช็กอิน'), hint: bi('Every approved attendee who checks in gets the same Coin', 'ผู้เข้าร่วมที่ผ่านการลงทะเบียนและเช็กอินสำเร็จทุกคนได้รับเท่ากัน') },
+  LIMITED: { title: bi('First to check in', 'จำนวนจำกัด'), hint: bi('The first N people to check in get the Coin', 'N คนแรกที่เช็กอินสำเร็จได้รับเหรียญ') },
+  RANDOM: { title: bi('Lucky draw', 'สุ่มผู้โชคดี'), hint: bi('After the event, N people are drawn from those who checked in', 'หลังงานจบ ระบบสุ่ม N คนจากผู้ที่เช็กอินสำเร็จเท่านั้น') },
+};
 
 export const EVENT_RULES = {
   MAX_REWARD: 100,
   MAX_REWARD_SLOTS: 1000,
   MAX_CAPACITY: 5000,
-  MAX_TAGS: 5,
+  MAX_TAGS: 8,
   MAX_DURATION_HOURS: 72,
   MAX_DAYS_AHEAD: 180,
   /** เช็กอินได้ตั้งแต่ก่อนเริ่มงาน … นาที ถึงหลังจบงาน … นาที */
@@ -776,23 +843,52 @@ export const EVENT_RULES = {
   CHECKIN_CODE_SECONDS: 60,
   /** แจ้งเตือนผู้ลงทะเบียนก่อนเริ่ม … ชั่วโมง */
   REMIND_BEFORE_HOURS: 24,
+  /** สแกนรับรางวัลอยู่จนจบงานได้ตั้งแต่ … นาทีก่อนจบ จนปิดช่วงเช็กอิน */
+  COMPLETION_OPENS_BEFORE_END_MIN: 30,
 } as const;
 
 /** Coin ที่ต้องล็อกตอนสร้าง Event = ค่าโพสต์ + รางวัล × จำนวนคนที่ได้รางวัล */
-export function quoteEvent(i: { rewardPerCheckIn: number; rewardSlots: number; postFee?: number }) {
-  const rewardPool = i.rewardPerCheckIn > 0 ? i.rewardPerCheckIn * i.rewardSlots : 0;
+export function quoteEvent(i: { rewardPerCheckIn: number; rewardSlots: number; postFee?: number; completionReward?: number }) {
+  // รางวัลอยู่จนจบงาน มีได้เฉพาะเมื่อมีรางวัลเช็กอิน (ใช้จำนวนคนเดียวกัน)
+  const rewardPool = i.rewardPerCheckIn > 0 ? (i.rewardPerCheckIn + (i.completionReward ?? 0)) * i.rewardSlots : 0;
   const postFee = i.postFee ?? 0;
   return { postFee, rewardPool, total: postFee + rewardPool };
 }
 
 const optionalUrl = z.union([httpsUrlSchema, z.literal('').transform(() => undefined)]).optional();
 
+export const EVENT_APPROVALS = ['AUTO', 'MANUAL'] as const;
+export type EventApproval = (typeof EVENT_APPROVALS)[number];
+export const EVENT_REG_MODES = ['TEMBO', 'FORM', 'BOTH'] as const;
+export type EventRegMode = (typeof EVENT_REG_MODES)[number];
+export const CHECKIN_QR_MODES = ['DYNAMIC', 'STATIC'] as const;
+export type CheckInQrMode = (typeof CHECKIN_QR_MODES)[number];
+
+/** ตั้งค่าการลงทะเบียน (ใช้ทั้งตอนสร้างและแก้ไข) */
+const registrationFields = {
+  /** เฉพาะผู้ยืนยันอีเมล @cmu.ac.th */
+  verifiedOnly: z.boolean(),
+  eligibleMemberTypes: z.array(z.enum(['STUDENT', 'STAFF'])).max(2),
+  /** กลุ่มกำหนดเอง: อีเมลที่สมัครได้ (ว่าง = ไม่จำกัด) */
+  allowedEmails: z.array(email).max(500, bi('Up to 500 emails', 'ไม่เกิน 500 อีเมล')),
+  approvalMode: z.enum(EVENT_APPROVALS),
+  waitlistEnabled: z.boolean(),
+  registrationOpensAt: z.coerce.date().nullable(),
+  registrationMode: z.enum(EVENT_REG_MODES),
+  formRequired: z.boolean(),
+  isOnline: z.boolean(),
+  contactInfo: z.string().trim().max(200),
+};
+const formLinkIssue = bi('Add the registration form link', 'ใส่ลิงก์ฟอร์มลงทะเบียน');
+
 export const createEventSchema = z.object({
   title: z.string().trim().min(3, bi('Title needs at least 3 characters', 'ชื่ออย่างน้อย 3 ตัวอักษร')).max(120),
   description: z.string().trim().min(10, bi('Description needs at least 10 characters', 'รายละเอียดอย่างน้อย 10 ตัวอักษร')).max(3000),
   hostName: z.string().trim().min(2, bi('Enter the organizer name', 'กรอกชื่อผู้จัด')).max(80),
   category: z.enum(EVENT_CATEGORIES),
-  tags: z.array(z.enum(INTERESTS)).max(EVENT_RULES.MAX_TAGS, bi(`Choose up to ${EVENT_RULES.MAX_TAGS} tags`, `เลือกได้ไม่เกิน ${EVENT_RULES.MAX_TAGS} แท็ก`)).default([]),
+  /** ชื่อประเภทเมื่อเลือก "อื่น ๆ" */
+  categoryOther: z.string().trim().max(40).optional().default(''),
+  tags: eventTagsSchema.pipe(z.array(z.string()).max(EVENT_RULES.MAX_TAGS, bi(`Choose up to ${EVENT_RULES.MAX_TAGS} tags`, `เลือกได้ไม่เกิน ${EVENT_RULES.MAX_TAGS} แท็ก`))).default([]),
   coverUrl: z.union([coverUrlSchema, z.literal('').transform(() => undefined)]).optional(),
   location: z.string().trim().min(2, bi('Enter the location', 'กรอกสถานที่')).max(200),
   startsAt: z.coerce.date(),
@@ -801,6 +897,8 @@ export const createEventSchema = z.object({
   registrationUrl: optionalUrl,
   rewardPerCheckIn: z.number().int().min(0).max(EVENT_RULES.MAX_REWARD).default(0),
   rewardSlots: z.number().int().min(0).max(EVENT_RULES.MAX_REWARD_SLOTS).default(0),
+  /** FIXED = ทุกคนที่เช็กอิน (จำนวนคน = จำนวนที่รับ) · LIMITED = N คนแรก · RANDOM = สุ่ม N คนหลังงานจบ */
+  rewardMode: z.enum(EVENT_REWARD_MODES).default('LIMITED'),
   /** Request Support: ขอเหรียญสนับสนุนรางวัลจากแอดมิน (0 = ไม่ขอ) */
   supportAmount: z.number().int().min(0).default(0),
   supportReason: z.string().trim().max(500).optional().default(''),
@@ -808,8 +906,30 @@ export const createEventSchema = z.object({
   registrationClosesAt: z.coerce.date().nullable().default(null),
   eligibleFaculties: z.array(z.enum(FACULTIES)).max(FACULTIES.length).default([]),
   eligibleYears: z.array(z.number().int().min(1).max(8)).max(8).default([]),
+  verifiedOnly: registrationFields.verifiedOnly.default(false),
+  eligibleMemberTypes: registrationFields.eligibleMemberTypes.default([]),
+  allowedEmails: registrationFields.allowedEmails.default([]),
+  /** รางวัลเพิ่มเมื่ออยู่ร่วมจนจบงาน (ต่อคน) */
+  completionReward: z.number().int().min(0).max(EVENT_RULES.MAX_REWARD).default(0),
+  approvalMode: registrationFields.approvalMode.default('AUTO'),
+  waitlistEnabled: registrationFields.waitlistEnabled.default(true),
+  registrationOpensAt: registrationFields.registrationOpensAt.default(null),
+  /** ไม่ส่ง = TEMBO (หรือ BOTH ถ้ามีลิงก์ฟอร์ม — เข้ากันกับของเดิม) */
+  registrationMode: registrationFields.registrationMode.optional(),
+  formRequired: registrationFields.formRequired.default(true),
+  isOnline: registrationFields.isOnline.default(false),
+  contactInfo: registrationFields.contactInfo.optional().default(''),
 }).superRefine((v, ctx) => {
   const now = Date.now();
+  if (v.category === 'OTHER' && v.categoryOther.length < 2) ctx.addIssue({ code: 'custom', path: ['categoryOther'], message: bi('Name the event type', 'กรอกชื่อประเภทกิจกรรม') });
+  if (v.rewardPerCheckIn > 0 && v.rewardMode === 'FIXED' && v.capacity === null) ctx.addIssue({ code: 'custom', path: ['capacity'], message: bi('Set how many people can join, so the Coin for everyone can be set aside', 'กำหนดจำนวนที่รับ เพื่อพักเหรียญให้ครบทุกคน') });
+  if (v.rewardPerCheckIn > 0 && v.rewardMode === 'FIXED' && v.capacity !== null && v.rewardSlots !== v.capacity) ctx.addIssue({ code: 'custom', path: ['rewardSlots'], message: bi('Everyone who checks in gets Coin, so reward slots must equal capacity', 'แจกทุกคนที่เช็กอิน จำนวนคนที่ได้รางวัลต้องเท่ากับจำนวนที่รับ') });
+  if (v.rewardMode === 'RANDOM' && v.completionReward > 0) ctx.addIssue({ code: 'custom', path: ['completionReward'], message: bi('Lucky draws can’t have a stay-to-the-end reward', 'สุ่มผู้โชคดีใช้ร่วมกับรางวัลอยู่จนจบงานไม่ได้') });
+  if (v.registrationMode && v.registrationMode !== 'TEMBO' && !v.registrationUrl) ctx.addIssue({ code: 'custom', path: ['registrationUrl'], message: formLinkIssue });
+  if (v.registrationOpensAt) {
+    if (v.registrationOpensAt >= v.startsAt) ctx.addIssue({ code: 'custom', path: ['registrationOpensAt'], message: bi('Registration must open before the event starts', 'ต้องเปิดรับสมัครก่อนกิจกรรมเริ่ม') });
+    else if (v.registrationClosesAt && v.registrationOpensAt >= v.registrationClosesAt) ctx.addIssue({ code: 'custom', path: ['registrationOpensAt'], message: bi('Registration must open before it closes', 'วันเปิดรับสมัครต้องก่อนวันปิดรับ') });
+  }
   if (v.registrationClosesAt) {
     if (v.registrationClosesAt.getTime() <= now) ctx.addIssue({ code: 'custom', path: ['registrationClosesAt'], message: bi('The registration deadline must be in the future', 'วันปิดรับสมัครต้องอยู่ในอนาคต') });
     else if (v.registrationClosesAt > v.startsAt) ctx.addIssue({ code: 'custom', path: ['registrationClosesAt'], message: bi('Registration must close before the event starts', 'ต้องปิดรับสมัครก่อนกิจกรรมเริ่ม') });
@@ -818,6 +938,7 @@ export const createEventSchema = z.object({
   if (v.startsAt.getTime() > now + EVENT_RULES.MAX_DAYS_AHEAD * 86_400_000) ctx.addIssue({ code: 'custom', path: ['startsAt'], message: bi(`Events can be posted up to ${EVENT_RULES.MAX_DAYS_AHEAD} days ahead`, `โพสต์ล่วงหน้าได้ไม่เกิน ${EVENT_RULES.MAX_DAYS_AHEAD} วัน`) });
   if (v.endsAt <= v.startsAt) ctx.addIssue({ code: 'custom', path: ['endsAt'], message: bi('The end time must be after the start time', 'เวลาจบต้องหลังเวลาเริ่ม') });
   else if (v.endsAt.getTime() - v.startsAt.getTime() > EVENT_RULES.MAX_DURATION_HOURS * 3_600_000) ctx.addIssue({ code: 'custom', path: ['endsAt'], message: bi(`Events can last up to ${EVENT_RULES.MAX_DURATION_HOURS} hours`, `งานยาวได้ไม่เกิน ${EVENT_RULES.MAX_DURATION_HOURS} ชั่วโมง`) });
+  if (v.completionReward > 0 && v.rewardPerCheckIn <= 0) ctx.addIssue({ code: 'custom', path: ['completionReward'], message: bi('Add a check-in reward first', 'ต้องมีรางวัลเช็กอินก่อน จึงจะมีรางวัลอยู่จนจบงานได้') });
   if (v.rewardPerCheckIn > 0) {
     if (v.rewardSlots < 1) ctx.addIssue({ code: 'custom', path: ['rewardSlots'], message: bi('Enter how many people get the reward', 'ระบุจำนวนคนที่ได้รางวัล') });
     if (v.capacity !== null && v.rewardSlots > v.capacity) ctx.addIssue({ code: 'custom', path: ['rewardSlots'], message: bi('Reward slots cannot exceed capacity', 'จำนวนคนที่ได้รางวัลต้องไม่เกินจำนวนที่รับ') });
@@ -836,7 +957,8 @@ export const updateEventSchema = z.object({
   description: z.string().trim().min(10, bi('Description needs at least 10 characters', 'รายละเอียดอย่างน้อย 10 ตัวอักษร')).max(3000).optional(),
   hostName: z.string().trim().min(2, bi('Enter the organizer name', 'กรอกชื่อผู้จัด')).max(80).optional(),
   category: z.enum(EVENT_CATEGORIES).optional(),
-  tags: z.array(z.enum(INTERESTS)).max(EVENT_RULES.MAX_TAGS, bi(`Choose up to ${EVENT_RULES.MAX_TAGS} tags`, `เลือกได้ไม่เกิน ${EVENT_RULES.MAX_TAGS} แท็ก`)).optional(),
+  categoryOther: z.string().trim().max(40).optional(),
+  tags: eventTagsSchema.pipe(z.array(z.string()).max(EVENT_RULES.MAX_TAGS, bi(`Choose up to ${EVENT_RULES.MAX_TAGS} tags`, `เลือกได้ไม่เกิน ${EVENT_RULES.MAX_TAGS} แท็ก`))).optional(),
   /** '' = ลบ */
   coverUrl: z.union([coverUrlSchema, z.literal('')]).optional(),
   location: z.string().trim().min(2, bi('Enter the location', 'กรอกสถานที่')).max(200).optional(),
@@ -847,16 +969,58 @@ export const updateEventSchema = z.object({
   registrationClosesAt: z.coerce.date().nullable().optional(),
   eligibleFaculties: z.array(z.enum(FACULTIES)).max(FACULTIES.length).optional(),
   eligibleYears: z.array(z.number().int().min(1).max(8)).max(8).optional(),
+  verifiedOnly: registrationFields.verifiedOnly.optional(),
+  eligibleMemberTypes: registrationFields.eligibleMemberTypes.optional(),
+  allowedEmails: registrationFields.allowedEmails.optional(),
+  approvalMode: registrationFields.approvalMode.optional(),
+  waitlistEnabled: registrationFields.waitlistEnabled.optional(),
+  registrationOpensAt: registrationFields.registrationOpensAt.optional(),
+  registrationMode: registrationFields.registrationMode.optional(),
+  formRequired: registrationFields.formRequired.optional(),
+  isOnline: registrationFields.isOnline.optional(),
+  contactInfo: registrationFields.contactInfo.optional(),
 });
 export type UpdateEventInput = z.infer<typeof updateEventSchema>;
 
-export const checkInSchema = z.object({ code: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{6}$/, bi('Invalid check-in code', 'รหัสเช็กอินไม่ถูกต้อง')) });
+/** ผู้จัดตั้งค่าเช็กอิน (แก้ได้ระหว่างงาน) — ช่วงเวลา null = ค่าเริ่มต้น */
+export const checkInSettingsSchema = z.object({
+  enabled: z.boolean().optional(),
+  opensAt: z.coerce.date().nullable().optional(),
+  closesAt: z.coerce.date().nullable().optional(),
+  qrMode: z.enum(CHECKIN_QR_MODES).optional(),
+});
+export type CheckInSettingsInput = z.infer<typeof checkInSettingsSchema>;
+
+/** ผู้จัดตัดสินผู้สมัคร: อนุมัติ / ปฏิเสธ (ใส่เหตุผลได้) / ย้ายเข้าคิวรอ */
+export const registrationDecisionSchema = z.object({
+  action: z.enum(['approve', 'reject', 'waitlist']),
+  reason: z.string().trim().max(300).optional(),
+});
+export type RegistrationDecisionInput = z.infer<typeof registrationDecisionSchema>;
+
+export const checkInSchema = z.object({ code: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{6,8}$/, bi('Invalid check-in code', 'รหัสเช็กอินไม่ถูกต้อง')) });
 export type CheckInInput = z.infer<typeof checkInSchema>;
 export const reviewEventSchema = z.object({ approve: z.boolean(), note: z.string().trim().max(500).optional() });
 export type ReviewEventInput = z.infer<typeof reviewEventSchema>;
 
 export type EventStatus = 'PENDING_REVIEW' | 'PUBLISHED' | 'REJECTED' | 'CANCELLED' | 'ENDED';
-export type RegistrationStatus = 'REGISTERED' | 'WAITLISTED' | 'CANCELLED';
+/** REGISTERED = อนุมัติแล้ว (Approved) · เช็กอินแล้วดูจาก checkedInAt */
+export type RegistrationStatus = 'REGISTERED' | 'WAITLISTED' | 'CANCELLED' | 'PENDING' | 'REJECTED';
+/**
+ * สถานะกิจกรรมที่แสดงผล: ร่างแยกเก็บใน Drafts
+ * PUBLISHED (เปิดรับ) → REGISTRATION_CLOSED → ONGOING → COMPLETED · หรือ CANCELLED
+ */
+export type EventPhase = 'PENDING_REVIEW' | 'REJECTED' | 'UPCOMING' | 'PUBLISHED' | 'REGISTRATION_CLOSED' | 'ONGOING' | 'COMPLETED' | 'CANCELLED';
+export const EVENT_PHASE_LABEL: Record<EventPhase, string> = {
+  PENDING_REVIEW: bi('Waiting for review', 'รอแอดมินตรวจ'),
+  REJECTED: bi('Not approved', 'ไม่ผ่านการตรวจ'),
+  UPCOMING: bi('Registration not open yet', 'ยังไม่เปิดรับสมัคร'),
+  PUBLISHED: bi('Open for registration', 'เปิดรับสมัคร'),
+  REGISTRATION_CLOSED: bi('Registration closed', 'ปิดรับสมัคร'),
+  ONGOING: bi('Happening now', 'กำลังจัด'),
+  COMPLETED: bi('Completed', 'จบแล้ว'),
+  CANCELLED: bi('Cancelled', 'ยกเลิก'),
+};
 /** เมนู Events: All / University / Faculty / Clubs / Saved / My Events */
 export const EVENT_FILTERS = ['all', 'UNIVERSITY', 'FACULTY', 'CLUB', 'saved', 'mine'] as const;
 export type EventFilter = (typeof EVENT_FILTERS)[number];
@@ -866,6 +1030,9 @@ export interface EventSummary {
   title: string;
   hostName: string;
   category: EventCategory;
+  /** ชื่อประเภทเมื่อเลือก "อื่น ๆ" */
+  categoryOther: string | null;
+  rewardMode: EventRewardMode;
   tags: string[];
   coverUrl: string | null;
   location: string;
@@ -891,6 +1058,18 @@ export interface EventSummary {
   registrationClosed: boolean;
   eligibleFaculties: string[];
   eligibleYears: number[];
+  phase: EventPhase;
+  verifiedOnly: boolean;
+  eligibleMemberTypes: MemberType[];
+  /** มีรายชื่ออีเมลที่สมัครได้ (กลุ่มกำหนดเอง) */
+  restrictedToList: boolean;
+  completionReward: number;
+  approvalMode: EventApproval;
+  registrationMode: EventRegMode;
+  formRequired: boolean;
+  waitlistEnabled: boolean;
+  registrationOpensAt: string | null;
+  isOnline: boolean;
 }
 
 export interface EventDetail extends EventSummary {
@@ -922,11 +1101,49 @@ export interface EventDetail extends EventSummary {
   rewardSlots: number;
   rewardedCount: number;
   reviewNote: string | null;
+  contactInfo: string | null;
+  /** เหตุผลที่ผู้จัดปฏิเสธ (เฉพาะของผู้ดู) */
+  myRejectReason: string | null;
+  // ตั้งค่าเช็กอิน
+  checkInEnabled: boolean;
+  checkInQrMode: CheckInQrMode;
+  /** ผู้จัดกำหนดช่วงเช็กอินเอง (false = ค่าเริ่มต้น) */
+  checkInCustomWindow: boolean;
+  /** เฉพาะผู้จัด: จำนวนที่รออนุมัติ / ถูกปฏิเสธ */
+  pendingCount: number | null;
+  rejectedCount: number | null;
+  /** เฉพาะผู้จัด: รายชื่ออีเมลกลุ่มกำหนดเอง */
+  allowedEmails: string[];
+  /** เวลาที่สแกนเพื่อรับรางวัลอยู่จนจบงานได้ (ช่วงท้ายงาน) */
+  completionOpensAt: string;
+  myCompleted: boolean;
+  /** สุ่มผู้โชคดีแล้วเมื่อ (RANDOM) */
+  rewardDrawnAt: string | null;
 }
 
-export interface EventAttendee { name: string | null; faculty: string | null; status: RegistrationStatus; checkedInAt: string | null; registeredAt: string }
-export interface CheckInCodeResponse { code: string; expiresInSec: number; checkInUrl: string }
-export interface CheckInResponse { checkedInAt: string; reward: number; balance: number; note: string | null }
+/** รายชื่อผู้สมัคร (เฉพาะผู้จัด/แอดมิน) */
+export interface EventAttendee {
+  id: string;
+  name: string | null;
+  email: string;
+  faculty: string | null;
+  studyYear: number | null;
+  verified: boolean;
+  status: RegistrationStatus;
+  checkedInAt: string | null;
+  registeredAt: string;
+  reward: number;
+  rejectReason: string | null;
+  decidedAt: string | null;
+  /** ผู้จัดเช็กอินให้แทน */
+  checkedInByOrganizer: boolean;
+  completedAt: string | null;
+  completionPaid: number;
+}
+/** QR เช็กอิน — แบบคงที่: expiresInSec = null · windowOpen = อยู่ในช่วงเช็กอิน */
+export interface CheckInCodeResponse { code: string; expiresInSec: number | null; checkInUrl: string; qrMode: CheckInQrMode; windowOpen: boolean; opensAt: string; closesAt: string; enabled: boolean }
+/** completion = สแกนรอบสองช่วงท้ายงาน (รางวัลอยู่จนจบ) */
+export interface CheckInResponse { checkedInAt: string; reward: number; balance: number; note: string | null; completion?: boolean }
 
 // ───────────────────────── ฟีดรวม + จับคู่ความสนใจ (ขั้นที่ 5) ─────────────────────────
 
@@ -1003,11 +1220,27 @@ export const TX_LABEL: Record<TxType, string> = {
   COIN_PURCHASE: bi('Coin top-up', 'เติมเหรียญ'),
 };
 export interface WalletEntry { id: string; delta: number; type: TxType; memo: string | null; createdAt: string }
-export interface WalletResponse { balance: number; earned: number; spent: number; entries: WalletEntry[]; nextBefore: string | null }
+export interface WalletResponse {
+  balance: number; earned: number; spent: number; entries: WalletEntry[]; nextBefore: string | null;
+  /** ช่วงเวลาที่กรอง + ยอดเข้า/ออกในช่วงนั้น (จากรายการธุรกรรมจริง) */
+  period: CoinPeriod; periodIn: number; periodOut: number; periodStart: string | null; periodLabel: string | null;
+}
+/** ตัวกรองประวัติเหรียญ: วันนี้ / เดือนนี้ / ภาคการศึกษานี้ (ตามปฏิทินเดียวกับภารกิจ) / ทั้งหมด — ตามเวลาไทย */
+export const COIN_PERIODS = ['today', 'month', 'semester', 'all'] as const;
+export type CoinPeriod = (typeof COIN_PERIODS)[number];
+export function coinPeriodStart(period: CoinPeriod, now: Date = new Date()): { start: Date | null; label: string | null } {
+  if (period === 'today') return { start: questWindow('DAILY', now).start, label: null };
+  if (period === 'semester') { const w = questWindow('SEMESTER', now); return { start: w.start, label: semesterLabel(w.key) }; }
+  if (period === 'month') {
+    const b = new Date(now.getTime() + 7 * 3_600_000);
+    return { start: new Date(Date.UTC(b.getUTCFullYear(), b.getUTCMonth(), 1) - 7 * 3_600_000), label: null };
+  }
+  return { start: null, label: null };
+}
 
 // ───────────────────────── แจ้งเตือน + บันทึก (ขั้นที่ 5.2) ─────────────────────────
 
-export type NotificationType = 'EVENT_APPROVED' | 'EVENT_REJECTED' | 'EVENT_CANCELLED' | 'WAITLIST_PROMOTED'
+export type NotificationType = 'EVENT_APPROVED' | 'EVENT_REJECTED' | 'EVENT_CANCELLED' | 'WAITLIST_PROMOTED' | 'REGISTRATION_APPROVED' | 'REGISTRATION_REJECTED' | 'REGISTRATION_WAITLISTED' | 'REGISTRATION_PENDING'
   | 'SUBSIDY_APPROVED' | 'SUBSIDY_REJECTED' | 'SURVEY_SPONSORED' | 'SURVEY_CLOSED'
   | 'REWARD_FULFILLED' | 'REWARD_CANCELLED' | 'SURVEY_REWARDED' | 'SURVEY_PRIZE_WON' | 'SURVEY_CONNECTED'
   | 'EVENT_REGISTERED' | 'EVENT_REMINDER' | 'EVENT_UPDATED'
@@ -1030,7 +1263,7 @@ export const REWARD_RULES = {
 const rewardFields = {
   title: z.string().trim().min(2, bi('Name needs at least 2 characters', 'ชื่ออย่างน้อย 2 ตัวอักษร')).max(80),
   description: z.string().trim().min(1, bi('Add details and how to collect it', 'กรุณาใส่รายละเอียดและวิธีรับของ')).max(1000),
-  imageUrl: optionalUrl,
+  imageUrl: z.union([coverUrlSchema, z.literal('').transform(() => undefined)]).optional(),
   cost: z.coerce.number().int().min(1, bi('Price must be at least 1 Coin', 'ราคาอย่างน้อย 1 เหรียญ')).max(REWARD_RULES.MAX_COST),
   stock: z.coerce.number().int().min(0, bi('Stock cannot be negative', 'จำนวนต้องไม่ติดลบ')).max(REWARD_RULES.MAX_STOCK),
   perUserLimit: z.coerce.number().int().min(1).max(REWARD_RULES.MAX_PER_USER),
@@ -1237,8 +1470,13 @@ export interface ConversationSummary {
   unread: number; lastMessageAt: string;
 }
 export interface ConversationDetail extends ConversationSummary { blockedByMe: boolean; blockedMe: boolean; messages: ChatMessageItem[]; hasMore: boolean }
+export const REPORT_STATUSES = ['NEW', 'REVIEWING', 'RESOLVED'] as const;
+export type ReportStatus = (typeof REPORT_STATUSES)[number];
+export const resolveReportSchema = z.object({ note: z.string().trim().max(300).optional().default('') });
 export interface AdminReportItem {
   id: string; reporter: ChatUser; reported: ChatUser; reason: ReportReason; detail: string | null; conversationId: string | null; createdAt: string; resolved: boolean;
+  /** NEW = ใหม่ · REVIEWING = กำลังตรวจ · RESOLVED = ตรวจแล้ว */
+  status: ReportStatus; resolutionNote: string | null; resolvedAt: string | null;
   /** รายงานรีวิวติวเตอร์ */
   review: { id: string; postId: string; comment: string; rating: number; hidden: boolean } | null;
 }
@@ -1374,7 +1612,7 @@ export interface TutorBoard {
   posts: TutorPostSummary[];
   stats: { upcoming: number; completed: number; students: number; /** เหรียญที่ได้รับจริง (หลังหักค่าธรรมเนียม) */ earned: number; rating: number | null; ratingCount: number };
 }
-export interface AdminDisputeItem extends TutorBookingItem { learnerReport: string | null; tutorReport: string | null }
+export interface AdminDisputeItem extends TutorBookingItem { learnerReport: string | null; tutorReport: string | null; adminDecidedAt: string | null; adminNote: string | null }
 
 // ───────────────────────── Society (เพื่อน) ─────────────────────────
 // หาเพื่อนจากความสนใจ/คณะ/ชั้นปี → ส่งคำขอเป็นเพื่อน → อีกฝ่ายรับ = เป็นเพื่อน + แชทกันได้ทันที
@@ -1431,13 +1669,35 @@ export interface PlatformSettings {
   tutorFeePercent: number;
   /** สิทธิ์การสร้างเนื้อหาของผู้ที่ยังไม่ยืนยันอีเมลมหาวิทยาลัย */
   unverifiedCanPost: { survey: boolean; event: boolean; tutor: boolean };
-  /** ปรับภารกิจ: รางวัล / เป้าหมาย / เปิด-ปิด (ตาม id ใน QUESTS) */
-  quests: Record<string, { reward?: number; target?: number; enabled?: boolean }>;
+  /** ปรับภารกิจ: รางวัล / เป้าหมาย / เปิด-ปิด / รวมในการสุ่ม (ตาม id ใน QUESTS หรือภารกิจที่แอดมินเพิ่ม) */
+  quests: Record<string, { reward?: number; target?: number; enabled?: boolean; random?: boolean }>;
+  /** ภารกิจที่แอดมินเพิ่มเอง (ใช้ตัวนับเดียวกับภารกิจในระบบ) */
+  customQuests: CustomQuest[];
+  /** สุ่มภารกิจให้ผู้ใช้แต่ละคน: จำนวนภารกิจต่อรอบ (0 = แสดงทั้งหมด) — ภารกิจที่ไม่ได้ติ๊ก "รวมในการสุ่ม" แสดงเสมอ */
+  questRandom: { DAILY: number; WEEKLY: number };
 }
+export interface CustomQuest { id: string; title: string; metric: QuestMetric; period: 'DAILY' | 'WEEKLY'; target: number; reward: number; enabled: boolean; random: boolean }
+export const QUEST_METRIC_LABEL: Record<QuestMetric, string> = {
+  ACTIVE_TODAY: bi('Open TEMBO', 'เข้าแอป'),
+  ACTIVE_DAYS: bi('Days active', 'จำนวนวันที่เข้าแอป'),
+  SURVEY_ANSWERED: bi('Answer surveys', 'ตอบแบบสอบถาม'),
+  EVENT_REGISTERED: bi('Register for events', 'ลงทะเบียนกิจกรรม'),
+  EVENT_ATTENDED: bi('Check in at events', 'เข้าร่วมกิจกรรม (เช็กอิน)'),
+  PROFILE_DONE: bi('Complete profile', 'ตั้งค่าโปรไฟล์'),
+  CHAT_CONNECTED: bi('Start chats', 'ทักทายเพื่อนใหม่'),
+  POSTED: bi('Post something', 'โพสต์'),
+  RESPONSES_RECEIVED: bi('Get survey responses', 'มีคนตอบแบบสอบถามของคุณ'),
+  SAVED: bi('Save posts', 'เก็บสิ่งที่สนใจ'),
+};
+export const QUEST_METRIC_LINK: Record<QuestMetric, string> = {
+  ACTIVE_TODAY: '/feed', ACTIVE_DAYS: '/feed', SURVEY_ANSWERED: '/surveys', EVENT_REGISTERED: '/events', EVENT_ATTENDED: '/events',
+  PROFILE_DONE: '/me', CHAT_CONNECTED: '/society', POSTED: '/surveys/new', RESPONSES_RECEIVED: '/me/surveys', SAVED: '/events',
+};
 export const PLATFORM_DEFAULTS: PlatformSettings = {
   freePostsPerMonth: 5, postFee: 50, minReward: 0, maxReward: 1000,
   supportTotalBudget: 5000, supportMaxPerPost: 500, supportMaxPerParticipant: 20,
   tutorFeePercent: 5, unverifiedCanPost: { survey: true, event: true, tutor: false }, quests: {},
+  customQuests: [], questRandom: { DAILY: 0, WEEKLY: 0 },
 };
 const nonNeg = (max: number) => z.number().int().min(0).max(max);
 export const platformSettingsSchema = z.object({
@@ -1445,7 +1705,14 @@ export const platformSettingsSchema = z.object({
   supportTotalBudget: nonNeg(10_000_000), supportMaxPerPost: nonNeg(1_000_000), supportMaxPerParticipant: nonNeg(10_000),
   tutorFeePercent: z.number().min(0).max(50),
   unverifiedCanPost: z.object({ survey: z.boolean(), event: z.boolean(), tutor: z.boolean() }),
-  quests: z.record(z.object({ reward: nonNeg(10_000).optional(), target: z.number().int().min(1).max(10_000).optional(), enabled: z.boolean().optional() })).default({}),
+  quests: z.record(z.object({ reward: nonNeg(10_000).optional(), target: z.number().int().min(1).max(10_000).optional(), enabled: z.boolean().optional(), random: z.boolean().optional() })).default({}),
+  customQuests: z.array(z.object({
+    id: z.string().regex(/^c-[a-z0-9]{4,20}$/),
+    title: z.string().trim().min(2, bi('Name the mission', 'ตั้งชื่อภารกิจ')).max(60),
+    metric: z.enum(QUEST_METRICS), period: z.enum(['DAILY', 'WEEKLY']),
+    target: z.number().int().min(1).max(10_000), reward: nonNeg(10_000), enabled: z.boolean(), random: z.boolean(),
+  })).max(50).default([]),
+  questRandom: z.object({ DAILY: nonNeg(20), WEEKLY: nonNeg(20) }).default({ DAILY: 0, WEEKLY: 0 }),
 }).refine((v) => v.minReward <= v.maxReward, { message: bi('Minimum reward must not exceed maximum', 'รางวัลต่ำสุดต้องไม่เกินสูงสุด'), path: ['minReward'] });
 
 /** สิทธิ์โพสต์ของผู้ใช้เดือนนี้ */
@@ -1478,7 +1745,7 @@ export const adInputSchema = z.object({
   title: z.string().trim().min(2).max(100),
   body: z.string().trim().max(200).optional().default(''),
   advertiser: z.string().trim().min(2).max(100),
-  imageUrl: z.union([httpsUrlSchema, z.literal('')]).optional().default(''),
+  imageUrl: z.union([coverUrlSchema, z.literal('')]).optional().default(''),
   linkUrl: z.union([httpsUrlSchema, z.literal('')]).optional().default(''),
   targetType: z.enum(AD_TARGETS).optional(),
   targetId: z.string().trim().max(50).optional(),
@@ -1487,6 +1754,9 @@ export const adInputSchema = z.object({
   active: z.boolean().default(true),
   /** ราคาที่ตกลงกับผู้ลงโฆษณา (บันทึกไว้อ้างอิง ไม่ได้เรียกเก็บผ่านระบบ) */
   priceNote: z.string().trim().max(100).optional().default(''),
+  /** แบนเนอร์: TOP = บนสุด (ของ TEMBO) · SIDE = กล่องด้านข้าง (ผู้ลงโฆษณา) */
+  slot: z.enum(['TOP', 'SIDE']).optional().default('TOP'),
+  paymentStatus: z.enum(['UNPAID', 'PAID', 'FREE']).optional().default('FREE'),
 }).refine((a) => a.endsAt > a.startsAt, { message: bi('End after start', 'วันสิ้นสุดต้องหลังวันเริ่ม'), path: ['endsAt'] })
   .refine((a) => a.kind === 'BANNER' || (!!a.targetType && !!a.targetId), { message: bi('Pick the post to feature', 'เลือกโพสต์ที่จะโปรโมต'), path: ['targetId'] });
 export type AdInput = z.input<typeof adInputSchema>;
@@ -1494,8 +1764,9 @@ export interface AdItem {
   id: string; kind: AdKind; title: string; body: string | null; advertiser: string; imageUrl: string | null; linkUrl: string | null;
   targetType: 'SURVEY' | 'EVENT' | 'TUTOR' | null; targetId: string | null; startsAt: string; endsAt: string; active: boolean;
   priceNote: string | null; impressions: number; clicks: number;
+  slot: 'TOP' | 'SIDE'; paymentStatus: 'UNPAID' | 'PAID' | 'FREE';
 }
-export interface ActiveAds { banners: AdItem[]; featured: (FeedItem & { adId: string })[] }
+export interface ActiveAds { banners: AdItem[]; featured: (FeedItem & { adId: string })[]; /** กล่องโฆษณาด้านข้าง (ผู้ลงโฆษณา) */ side: AdItem | null }
 
 /** ค่าธรรมเนียมติวเตอร์: คืน { fee, net } จากค่าเรียน (เหรียญ) */
 export function tutorFee(price: number, percent: number) {
@@ -1503,14 +1774,21 @@ export function tutorFee(price: number, percent: number) {
   return { fee, net: price - fee };
 }
 
-// ───────── To-do (คอลัมน์ขวาของหน้า All / Feed) ─────────
-export type TodoTone = 'danger' | 'warning' | 'info' | 'success';
-export interface TodoItem {
-  id: string; title: string; link: string;
-  /** ป้ายใต้หัวข้อ เช่น "ครบกำหนดวันนี้" */
-  badge: string | null; tone: TodoTone; done: boolean;
+// ───────── Reminder (คอลัมน์ขวาของหน้า Feed) ─────────
+/** Reminder (คอลัมน์ขวา): กำหนดการที่กำลังจะมาถึงของผู้ใช้ เรียงตามความใกล้ — ไม่รวมแบบสอบถาม */
+export type ReminderKind = 'EVENT' | 'WAITLIST' | 'HOSTING' | 'LESSON' | 'TUTOR_NOTE';
+export interface ReminderItem {
+  id: string; kind: ReminderKind; title: string;
+  /** สถานที่ / กับใคร / ข้อความจากติวเตอร์ */
+  detail: string | null;
+  /** เวลาเริ่ม (หรือเวลาที่แจ้งเตือน สำหรับ TUTOR_NOTE) */
+  at: string;
+  /** "อีก 3 วัน" / "พรุ่งนี้ · 18:00" / "กำลังจัดอยู่" */
+  when: string;
+  urgent: boolean;
+  link: string;
 }
-export interface TodoResponse { items: TodoItem[]; pending: number }
+export interface RemindersResponse { items: ReminderItem[] }
 
 // ───────── สนใจลงโฆษณา → ส่งข้อความหาแอดมิน ─────────
 /** ตำแหน่งที่ผู้ลงโฆษณาเลือกได้ (การปักหมุดโพสต์ไว้บนสุดเป็นของแอดมินเท่านั้น) */
@@ -1569,3 +1847,14 @@ export interface AdminTopupItem extends TopupItem { user: { id: string; name: st
 
 /** งานค้างของแอดมิน (ป้ายตัวเลขในเมนูหน้าแอดมิน) */
 export interface AdminSummary { topups: number; events: number; support: number; redemptions: number; disputes: number; reports: number }
+/** ตัวเลขแยกสถานะ สำหรับการ์ดสรุปบนหน้าแอดมินแต่ละหน้า */
+export interface AdminStats {
+  topups: { pending: number; approved: number; rejected: number };
+  events: { pending: number; approved: number; rejected: number; reviewed: number };
+  reports: { new: number; reviewing: number; resolved: number };
+  disputes: { pending: number; decided: number };
+}
+export type AdminActivityKind = 'TOPUP' | 'EVENT' | 'SUPPORT' | 'REDEMPTION' | 'DISPUTE' | 'REPORT';
+export interface AdminActivityItem { id: string; kind: AdminActivityKind; title: string; result: string; at: string; link: string }
+export const ADMIN_EVENT_FILTERS = ['PENDING', 'APPROVED', 'REJECTED'] as const;
+export type AdminEventFilter = (typeof ADMIN_EVENT_FILTERS)[number];

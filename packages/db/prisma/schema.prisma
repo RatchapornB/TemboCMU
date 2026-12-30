@@ -104,12 +104,53 @@ enum EventCategory {
   UNIVERSITY
   FACULTY
   CLUB
+  STUDENT
+  STUDENT_GROUP
+  EXTERNAL
+  OTHER
+}
+
+/// รูปแบบแจกเหรียญจากการเช็กอิน: FIXED = ทุกคนที่เช็กอิน · LIMITED = N คนแรก · RANDOM = สุ่ม N คนจากผู้ที่เช็กอินหลังงานจบ
+enum EventRewardMode {
+  FIXED
+  LIMITED
+  RANDOM
 }
 
 enum RegistrationStatus {
+  /// อนุมัติแล้ว (Approved)
   REGISTERED
   WAITLISTED
   CANCELLED
+  /// รอผู้จัดอนุมัติ (กิจกรรมแบบอนุมัติเอง)
+  PENDING
+  /// ผู้จัดปฏิเสธ
+  REJECTED
+}
+
+/// ประเภทสมาชิก (ผู้ใช้เลือกเองที่โปรไฟล์) — ใช้กำหนดคุณสมบัติผู้สมัครกิจกรรม
+enum MemberType {
+  STUDENT
+  STAFF
+}
+
+/// การอนุมัติผู้สมัคร: อัตโนมัติ (ตามคุณสมบัติ+ที่ว่าง) / ผู้จัดอนุมัติเองทีละคน
+enum EventApproval {
+  AUTO
+  MANUAL
+}
+
+/// ช่องทางลงทะเบียน: ใน TEMBO / ฟอร์มภายนอกเท่านั้น / ทั้งสองอย่าง
+enum EventRegMode {
+  TEMBO
+  FORM
+  BOTH
+}
+
+/// QR เช็กอิน: เปลี่ยนทุกนาที (กันแชร์) / คงที่ (ดาวน์โหลดไปพิมพ์ได้)
+enum CheckInQrMode {
+  DYNAMIC
+  STATIC
 }
 
 enum NotificationType {
@@ -120,6 +161,11 @@ enum NotificationType {
   EVENT_REJECTED
   EVENT_CANCELLED
   WAITLIST_PROMOTED
+  REGISTRATION_APPROVED
+  REGISTRATION_REJECTED
+  REGISTRATION_WAITLISTED
+  /// ผู้จัด: มีผู้สมัครใหม่รออนุมัติ
+  REGISTRATION_PENDING
   SUBSIDY_APPROVED
   SUBSIDY_REJECTED
   SURVEY_SPONSORED
@@ -167,6 +213,10 @@ model User {
   /// อีเมล @cmu.ac.th ที่ยืนยันแล้ว — 1 อีเมลต่อ 1 บัญชี
   cmuEmail      String?    @unique
   cmuVerifiedAt DateTime?
+  memberType    MemberType @default(STUDENT)
+  /// ยอมรับข้อกำหนดการใช้งานและนโยบายความเป็นส่วนตัวฉบับไหน เมื่อไร (เปลี่ยนฉบับ = ต้องยอมรับใหม่)
+  termsVersion    String?
+  termsAcceptedAt DateTime?
   displayName   String?
   faculty       String?
   studyYear     Int?
@@ -452,6 +502,8 @@ model Event {
   /// ชื่อผู้จัดที่แสดง (ชมรม/คณะ/หน่วยงาน)
   hostName             String
   category             EventCategory
+  /// ชื่อประเภทเมื่อเลือก "อื่น ๆ"
+  categoryOther        String?
   /// แท็กจากรายการความสนใจ (INTERESTS) — ใช้จับคู่ฟีด
   tags                 String[]      @default([])
   coverUrl             String?
@@ -467,12 +519,40 @@ model Event {
   /// ว่าง = ทุกคณะ / ทุกชั้นปี
   eligibleFaculties    String[]      @default([])
   eligibleYears        Int[]         @default([])
+  /// เฉพาะผู้ที่ยืนยันอีเมล @cmu.ac.th แล้ว
+  verifiedOnly         Boolean       @default(false)
+  /// ว่าง = ทุกประเภท (นักศึกษา/บุคลากร)
+  eligibleMemberTypes  MemberType[]  @default([])
+  /// กลุ่มกำหนดเอง: รายชื่ออีเมลที่สมัครได้ (ว่าง = ไม่จำกัด)
+  allowedEmails        String[]      @default([])
+  /// รางวัลอยู่ร่วมจนจบงาน (สแกน QR อีกครั้งช่วงท้ายงาน) ต่อคน — 0 = ไม่มี
+  completionReward     Int           @default(0)
+  approvalMode         EventApproval @default(AUTO)
+  /// เต็มแล้วรับเข้าคิวรอ (false = ปิดรับเมื่อเต็ม)
+  waitlistEnabled      Boolean       @default(true)
+  /// เปิดรับสมัครเมื่อ (null = เปิดทันทีที่เผยแพร่)
+  registrationOpensAt  DateTime?
+  registrationMode     EventRegMode  @default(TEMBO)
+  /// ต้องกรอกฟอร์มภายนอกด้วย (ระบบตรวจไม่ได้ว่ากรอกแล้ว)
+  formRequired         Boolean       @default(true)
+  /// กิจกรรมออนไลน์ (location = ลิงก์/แพลตฟอร์ม)
+  isOnline             Boolean       @default(false)
+  /// ช่องทางติดต่อผู้จัด
+  contactInfo          String?
+  checkInEnabled       Boolean       @default(true)
+  /// ช่วงเช็กอินที่ผู้จัดกำหนด (null = ค่าเริ่มต้น 60 นาทีก่อนเริ่ม ถึง 120 นาทีหลังจบ)
+  checkInOpensAt       DateTime?
+  checkInClosesAt      DateTime?
+  checkInQrMode        CheckInQrMode @default(DYNAMIC)
   /// ส่งแจ้งเตือน "กิจกรรมใกล้เริ่ม" แล้วเมื่อ
   remindedAt           DateTime?
   /// Coin ต่อคนที่เช็กอิน (0 = ไม่มีรางวัล) — จ่ายจาก Escrow ที่ผู้จัดลงไว้
   rewardPerCheckIn     Int           @default(0)
   /// จำนวนคนที่ได้รางวัลสูงสุด
   rewardSlots          Int           @default(0)
+  rewardMode           EventRewardMode @default(LIMITED)
+  /// สุ่มผู้โชคดีแล้วเมื่อ (เฉพาะ RANDOM)
+  rewardDrawnAt        DateTime?
   postFee              Int
   status               EventStatus
   reviewNote           String?
@@ -511,6 +591,14 @@ model EventRegistration {
   status      RegistrationStatus
   checkedInAt DateTime?
   reward      Int                @default(0)
+  /// เหตุผลที่ผู้จัดปฏิเสธ / เวลาที่ผู้จัดตัดสิน
+  rejectReason String?
+  decidedAt   DateTime?
+  /// ผู้จัดเช็กอินให้แทน (null = ผู้เข้าร่วมสแกนเอง)
+  checkedInById String?
+  /// สแกนยืนยันอยู่จนจบงาน + รางวัลที่ได้
+  completedAt     DateTime?
+  completionPaid  Int      @default(0)
   createdAt   DateTime           @default(now())
   updatedAt   DateTime           @updatedAt
 
@@ -730,7 +818,11 @@ model UserReport {
   reviewId       String?
   reason         String
   detail         String?
+  /// แอดมินเริ่มตรวจ (สถานะ "กำลังตรวจ")
+  reviewingAt    DateTime?
   resolvedAt     DateTime?
+  /// บันทึกของแอดมินตอนปิดเรื่อง
+  resolutionNote String?
   createdAt      DateTime  @default(now())
 
   @@index([resolvedAt, createdAt])
@@ -820,6 +912,9 @@ model TutorBooking {
   cancelReason   String?
   /// เหรียญที่คืนผู้เรียน / ที่ถูกริบ
   refunded       Int                @default(0)
+  /// แอดมินตัดสินข้อพิพาท (เวลา + รายละเอียด)
+  adminDecidedAt DateTime?
+  adminNote      String?
   forfeited      Int                @default(0)
   /// ค่าธรรมเนียมแพลตฟอร์ม (%) ณ เวลาที่จอง และยอดที่หัก/ติวเตอร์ได้รับจริงตอนปิดการจอง
   feePercent     Float              @default(0)
@@ -919,6 +1014,10 @@ model Ad {
   endsAt      DateTime
   active      Boolean  @default(true)
   priceNote   String?
+  /// BANNER: TOP = แบนเนอร์บนสุด (ของ TEMBO) · SIDE = กล่องด้านข้าง (ผู้ลงโฆษณา)
+  slot        String   @default("TOP")
+  /// UNPAID | PAID | FREE — บันทึกการชำระเงินนอกระบบ
+  paymentStatus String @default("FREE")
   impressions Int      @default(0)
   clicks      Int      @default(0)
   createdById String
